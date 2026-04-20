@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (C) 2024-present Naver Corporation. All rights reserved.
 # Licensed under CC BY-NC-SA 4.0 (non-commercial use only).
-#
-# --------------------------------------------------------
-# sparse gradio demo functions
-# --------------------------------------------------------
+
 import math
 import gradio
 import os
@@ -18,6 +15,8 @@ import shutil
 import torch
 import open3d as o3d
 from PIL import Image
+# 確保 cv2 導入在頂層
+import cv2 
 from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
 
 from mast3r.cloud_opt.sparse_ga import sparse_global_alignment
@@ -35,16 +34,14 @@ from dust3r.utils.device import to_numpy
 from dust3r.viz import add_scene_cam, CAM_COLORS, OPENGL, pts3d_to_trimesh, cat_meshes
 from dust3r.demo import get_args_parser as dust3r_get_args_parser
 
-import matplotlib.pyplot as pl
-
-
 class SparseGAState:
-    def __init__(self, sparse_ga, should_delete=False, cache_dir=None, outfile_name=None, pointcloud_bbox=None):
+    def __init__(self, sparse_ga, should_delete=False, cache_dir=None, outfile_name=None, pointcloud_bbox=None, bboxes=None):
         self.sparse_ga = sparse_ga
         self.cache_dir = cache_dir
         self.outfile_name = outfile_name
         self.should_delete = should_delete
         self.pointcloud_bbox = pointcloud_bbox
+        self.bboxes = bboxes
 
     def __del__(self):
         if not self.should_delete:
@@ -55,7 +52,6 @@ class SparseGAState:
         if self.outfile_name is not None and os.path.isfile(self.outfile_name):
             os.remove(self.outfile_name)
         self.outfile_name = None
-
 
 def get_args_parser():
     parser = dust3r_get_args_parser()
@@ -68,18 +64,13 @@ def get_args_parser():
     for action in actions:
         if action.dest == 'model_name':
             action.choices = ["MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric"]
-    # change defaults
     parser.prog = 'mast3r demo'
     return parser
-
-
-
 
 GROUNDING_DINO_MODEL_ID = 'IDEA-Research/grounding-dino-base'
 GROUNDING_DINO_TEXT_PROMPT = 'cardboard boxes . pallet .'
 GROUNDING_DINO_BOX_THRESHOLD = 0.25
 GROUNDING_DINO_TEXT_THRESHOLD = 0.25
-
 
 def _get_best_box_xyxy(image1_path, silent=False):
     image = Image.open(image1_path).convert('RGB')
@@ -91,35 +82,32 @@ def _get_best_box_xyxy(image1_path, silent=False):
         outputs = grounding_model(**inputs)
 
     results = processor.post_process_grounded_object_detection(
-        outputs,
-        inputs.input_ids,
-        threshold=GROUNDING_DINO_BOX_THRESHOLD,
-        text_threshold=GROUNDING_DINO_TEXT_THRESHOLD,
-        target_sizes=[image.size[::-1]],
+        outputs, inputs.input_ids, threshold=GROUNDING_DINO_BOX_THRESHOLD,
+        text_threshold=GROUNDING_DINO_TEXT_THRESHOLD, target_sizes=[image.size[::-1]],
     )
 
-    if not results:
-        if not silent:
-            print(f'Grounding DINO found no results for {image1_path}')
-        return None
+    if not results or results[0].get('boxes') is None or len(results[0].get('boxes')) == 0:
+        if not silent: print(f'Grounding DINO found no boxes for {image1_path}')
+        return None, image # 返回沒有框的原圖 (PIL 格式)
 
     result = results[0]
     boxes = result.get('boxes')
     scores = result.get('scores')
-    if boxes is None or scores is None or len(boxes) == 0:
-        if not silent:
-            print(f'Grounding DINO found no boxes for {image1_path}')
-        return None
-
     scores_np = scores.detach().cpu().numpy()
     best_idx = int(np.argmax(scores_np))
     best_box = boxes[best_idx].detach().cpu().numpy()
     x_min, y_min, x_max, y_max = [int(v) for v in best_box]
 
+    # === 畫紅框 ===
+    img_np = np.array(image)
+    cv2.rectangle(img_np, (x_min, y_min), (x_max, y_max), (255, 0, 0), 5)
+    # 將 Numpy Array 轉回 PIL Image 格式，確保 Gradio Gallery 百分之百能解析
+    debug_img = Image.fromarray(img_np)
+
     if not silent:
         print(f'Grounding DINO best bbox for {image1_path}: {[x_min, y_min, x_max, y_max]}')
-    return x_min, y_min, x_max, y_max
-
+    
+    return (x_min, y_min, x_max, y_max), debug_img
 
 def _crop_mask_to_bbox(mask, bbox):
     if bbox is None:
@@ -138,58 +126,6 @@ def _crop_mask_to_bbox(mask, bbox):
 
     cropped_mask[y_min:y_max, x_min:x_max] = mask[y_min:y_max, x_min:x_max]
     return cropped_mask
-
-
-def _compute_3d_spatial_bounds(pts3d, mask, bbox):
-    if bbox is None or len(pts3d) == 0 or len(mask) == 0:
-        return None
-
-    # 将第一台相机的 3D 点云强行还原成图像的 2D 形状 (H, W, 3)
-    img_shape = mask[0].shape
-    first_pts3d_img = pts3d[0].reshape(img_shape[0], img_shape[1], 3)
-    
-    # 获取 YOLO 框裁剪后的 2D 布尔面具
-    first_mask = _crop_mask_to_bbox(mask[0], bbox)
-    
-    # 直接在 2D 形状下进行布尔索引！这样绝不会报错
-    first_points = first_pts3d_img[first_mask]
-    
-    # 过滤掉无限大的无效点
-    finite_mask = np.isfinite(first_points).all(axis=-1)
-    valid_points = first_points[finite_mask]
-    
-    if len(valid_points) == 0:
-        return None
-
-    min_xyz = valid_points.min(axis=0)
-    max_xyz = valid_points.max(axis=0)
-    return min_xyz, max_xyz
-
-def _apply_3d_spatial_crop_to_masks(pts3d, mask, spatial_bounds):
-    if spatial_bounds is None:
-        return mask
-
-    min_xyz, max_xyz = spatial_bounds
-    cropped_masks = []
-    
-    for i in range(len(pts3d)):
-        img_shape = mask[i].shape
-        # 同样强行把当前相机的 3D 点云还原成图像形状 (H, W, 3)
-        current_pts3d_img = pts3d[i].reshape(img_shape[0], img_shape[1], 3)
-        
-        # 逐个维度判断是否在 3D Bounding Box 内
-        inside_mask = (current_pts3d_img[..., 0] >= min_xyz[0]) & (current_pts3d_img[..., 0] <= max_xyz[0])
-        inside_mask &= (current_pts3d_img[..., 1] >= min_xyz[1]) & (current_pts3d_img[..., 1] <= max_xyz[1])
-        inside_mask &= (current_pts3d_img[..., 2] >= min_xyz[2]) & (current_pts3d_img[..., 2] <= max_xyz[2])
-        
-        finite_mask = np.isfinite(current_pts3d_img).all(axis=-1)
-        
-        # 原始置信度掩码 + 有效值掩码 + 3D空间掩码，全部都在 (H, W) 形状下做逻辑与运算
-        final_mask = np.asarray(mask[i]) & finite_mask & inside_mask
-        cropped_masks.append(final_mask)
-
-    return cropped_masks
-
 
 def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world, cam_size=0.05,
                                  cam_color=None, as_pointcloud=False,
@@ -245,25 +181,19 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
     scene.export(file_obj=outfile)
     return outfile
 
-
 def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=False, mask_sky=False,
                             clean_depth=False, transparent_cams=False, cam_size=0.05, TSDF_thresh=0):
-    """
-    extract 3D_model (glb file) from a reconstructed scene
-    """
     if scene_state is None:
         return None
     outfile = scene_state.outfile_name
     if outfile is None:
         return None
 
-    # get optimized values from scene
     scene = scene_state.sparse_ga
     rgbimg = scene.imgs
     focals = scene.get_focals().cpu()
     cams2world = scene.get_im_poses().cpu()
 
-    # 3D pointcloud from depthmap, poses and intrinsics
     if TSDF_thresh > 0:
         tsdf = TSDFPostProcess(scene, TSDF_thresh=TSDF_thresh)
         pts3d, _, confs = to_numpy(tsdf.get_dense_pts3d(clean_depth=clean_depth))
@@ -271,21 +201,21 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
         pts3d, _, confs = to_numpy(scene.get_dense_pts3d(clean_depth=clean_depth))
     msk = to_numpy([c > min_conf_thr for c in confs])
 
-    spatial_bounds = _compute_3d_spatial_bounds(pts3d, msk, scene_state.pointcloud_bbox)
-    msk = _apply_3d_spatial_crop_to_masks(pts3d, msk, spatial_bounds)
+    # ========== 使用緩存的多視角 Grounding DINO 裁剪 ==========
+    cropped_masks = []
+    for i in range(len(msk)):
+        bbox = scene_state.bboxes[i] if (scene_state.bboxes and i < len(scene_state.bboxes)) else None
+        c_mask = _crop_mask_to_bbox(msk[i], bbox)
+        cropped_masks.append(c_mask)
+    msk = cropped_masks
 
     return _convert_scene_output_to_glb(outfile, rgbimg, pts3d, msk, focals, cams2world, as_pointcloud=as_pointcloud,
                                         transparent_cams=transparent_cams, cam_size=cam_size, silent=silent)
-
 
 def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model, device, silent, image_size,
                             current_scene_state, filelist, optim_level, lr1, niter1, lr2, niter2, min_conf_thr,
                             matching_conf_thr, as_pointcloud, mask_sky, clean_depth, transparent_cams, cam_size,
                             scenegraph_type, winsize, win_cyclic, refid, TSDF_thresh, shared_intrinsics, **kw):
-    """
-    from a list of images, run mast3r inference, sparse global aligner.
-    then run get_3D_model_from_scene
-    """
     imgs = load_images(filelist, size=image_size, verbose=not silent)
     if len(imgs) == 1:
         imgs = [imgs[0], copy.deepcopy(imgs[0])]
@@ -298,8 +228,8 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
     elif scenegraph_type == "oneref":
         scene_graph_params.append(str(refid))
     elif scenegraph_type == "retrieval":
-        scene_graph_params.append(str(winsize))  # Na
-        scene_graph_params.append(str(refid))  # k
+        scene_graph_params.append(str(winsize))  
+        scene_graph_params.append(str(refid))  
 
     if scenegraph_type in ["swin", "logwin"] and not win_cyclic:
         scene_graph_params.append('noncyclic')
@@ -312,15 +242,13 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
         retriever = Retriever(retrieval_model, backbone=model, device=device)
         with torch.no_grad():
             sim_matrix = retriever(filelist)
-
-        # Cleanup
         del retriever
         torch.cuda.empty_cache()
 
     pairs = make_pairs(imgs, scene_graph=scene_graph, prefilter=None, symmetrize=True, sim_mat=sim_matrix)
     if optim_level == 'coarse':
         niter2 = 0
-    # Sparse GA (forward mast3r -> matching -> 3D optim -> 2D refinement -> triangulation)
+        
     if current_scene_state is not None and \
         not current_scene_state.should_delete and \
             current_scene_state.cache_dir is not None:
@@ -330,10 +258,12 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
     else:
         cache_dir = os.path.join(outdir, 'cache')
     os.makedirs(cache_dir, exist_ok=True)
+    
     scene = sparse_global_alignment(filelist, pairs, cache_dir,
                                     model, lr1=lr1, niter1=niter1, lr2=lr2, niter2=niter2, device=device,
                                     opt_depth='depth' in optim_level, shared_intrinsics=shared_intrinsics,
                                     matching_conf_thr=matching_conf_thr, **kw)
+                                    
     if current_scene_state is not None and \
         not current_scene_state.should_delete and \
             current_scene_state.outfile_name is not None:
@@ -341,12 +271,29 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
     else:
         outfile_name = tempfile.mktemp(suffix='_scene.glb', dir=outdir)
 
-    pointcloud_bbox = _get_best_box_xyxy(filelist[0], silent=silent)
-    scene_state = SparseGAState(scene, gradio_delete_cache, cache_dir, outfile_name, pointcloud_bbox)
+    # === 新增：預計算並收集所有視角的 DINO 預測結果 ===
+    bboxes = []
+    debug_images = []
+    
+    for img_path in filelist:
+        actual_path = img_path[:-2] if img_path.endswith('_2') else img_path
+        bbox_result = _get_best_box_xyxy(actual_path, silent=silent)
+        
+        if bbox_result[0] is not None:
+            box, debug_img = bbox_result
+            bboxes.append(box)
+            debug_images.append(debug_img)
+        else:
+            bboxes.append(None)
+            debug_images.append(bbox_result[1])
+
+    pointcloud_bbox = bboxes[0] if bboxes else None
+    scene_state = SparseGAState(scene, gradio_delete_cache, cache_dir, outfile_name, pointcloud_bbox, bboxes=bboxes)
+    
     outfile = get_3D_model_from_scene(silent, scene_state, min_conf_thr, as_pointcloud, mask_sky,
                                       clean_depth, transparent_cams, cam_size, TSDF_thresh)
-    return scene_state, outfile
-
+    
+    return scene_state, outfile, debug_images
 
 def set_scenegraph_options(inputfiles, win_cyclic, refid, scenegraph_type):
     num_files = len(inputfiles) if inputfiles is not None else 1
@@ -394,7 +341,6 @@ def set_scenegraph_options(inputfiles, win_cyclic, refid, scenegraph_type):
 
     return graph_opt, winsize, win_cyclic, refid
 
-
 def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_name, server_port, silent=False,
               share=False, gradio_delete_cache=False):
     if not silent:
@@ -417,10 +363,9 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
         if delete_cache:
             return gradio.Blocks(css=css, title=title, delete_cache=(delete_cache, delete_cache))
         else:
-            return gradio.Blocks(css=css, title="MASt3R Demo")  # for compatibility with older versions
+            return gradio.Blocks(css=css, title="MASt3R Demo")  
 
     with get_context(gradio_delete_cache) as demo:
-        # scene state is save so that you can change conf_thr, cam_size... without rerunning the inference
         scene = gradio.State(None)
         gradio.HTML('<h2 style="text-align: center;">MASt3R Demo</h2>')
         with gradio.Column():
@@ -457,20 +402,19 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
             run_btn = gradio.Button("Run")
 
             with gradio.Row():
-                # adjust the confidence threshold
                 min_conf_thr = gradio.Slider(label="min_conf_thr", value=1.5, minimum=0.0, maximum=10, step=0.1)
-                # adjust the camera size in the output pointcloud
                 cam_size = gradio.Slider(label="cam_size", value=0.2, minimum=0.001, maximum=1.0, step=0.001)
                 TSDF_thresh = gradio.Slider(label="TSDF Threshold", value=0., minimum=0., maximum=1., step=0.01)
             with gradio.Row():
                 as_pointcloud = gradio.Checkbox(value=True, label="As pointcloud")
-                # two post process implemented
                 mask_sky = gradio.Checkbox(value=False, label="Mask sky")
                 clean_depth = gradio.Checkbox(value=True, label="Clean-up depthmaps")
                 transparent_cams = gradio.Checkbox(value=False, label="Transparent cameras")
 
             outmodel = gradio.Model3D()
-
+            # Gallery 已修改為 interactive=False 且不允許上傳
+            dino_gallery = gradio.Gallery(label="DINO 2D Bounding Boxes", columns=3, object_fit="contain", interactive=False)
+            
             # events
             scenegraph_type.change(set_scenegraph_options,
                                    inputs=[inputfiles, win_cyclic, refid, scenegraph_type],
@@ -485,7 +429,8 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
                           inputs=[scene, inputfiles, optim_level, lr1, niter1, lr2, niter2, min_conf_thr, matching_conf_thr,
                                   as_pointcloud, mask_sky, clean_depth, transparent_cams, cam_size,
                                   scenegraph_type, winsize, win_cyclic, refid, TSDF_thresh, shared_intrinsics],
-                          outputs=[scene, outmodel])
+                          outputs=[scene, outmodel, dino_gallery])
+            # 注意：下面的 slider 回調函數只返回 outmodel，所以 Gallery 不會受影響而報錯
             min_conf_thr.release(fn=model_from_scene_fun,
                                  inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
                                          clean_depth, transparent_cams, cam_size, TSDF_thresh],
