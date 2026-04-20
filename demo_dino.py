@@ -10,7 +10,7 @@ import torch
 import tempfile
 from contextlib import nullcontext
 
-from mast3r.demo_yolo_w import get_args_parser, main_demo
+from mast3r.demo_dino import get_args_parser, main_demo
 
 from mast3r.model import AsymmetricMASt3R
 from mast3r.utils.misc import hash_md5

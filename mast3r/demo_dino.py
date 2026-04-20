@@ -13,7 +13,6 @@ from scipy.spatial.transform import Rotation
 import tempfile
 import shutil
 import torch
-import open3d as o3d
 from PIL import Image
 # 確保 cv2 導入在頂層
 import cv2 
@@ -143,16 +142,7 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
         pts = np.concatenate([p[m.ravel()] for p, m in zip(pts3d, mask)]).reshape(-1, 3)
         col = np.concatenate([p[m] for p, m in zip(imgs, mask)]).reshape(-1, 3)
         valid_msk = np.isfinite(pts.sum(axis=1))
-        valid_pts = pts[valid_msk]
-        valid_col = col[valid_msk]
-
-        os.makedirs('output', exist_ok=True)
-        pcd = o3d.geometry.PointCloud()
-        pcd.points = o3d.utility.Vector3dVector(valid_pts)
-        pcd.colors = o3d.utility.Vector3dVector(valid_col.astype(np.float64) / 255.0)
-        o3d.io.write_point_cloud(os.path.join('output', 'cropped_box.pcd'), pcd)
-
-        pct = trimesh.PointCloud(valid_pts, colors=valid_col)
+        pct = trimesh.PointCloud(pts[valid_msk], colors=col[valid_msk])
         scene.add_geometry(pct)
     else:
         meshes = []
@@ -181,7 +171,47 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
     scene.export(file_obj=outfile)
     return outfile
 
-def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=False, mask_sky=False,
+def fusion(scene, bboxes):
+    res = copy.deepcopy(scene)
+    for i in range(len(res.imgs)):
+        h, w = res.imgs[i].shape[:2]
+        # 1. 取得這張 2D 原圖背景遮罩（一個二維的 Boolean 矩陣，預設全為背景 = True）
+        bg_mask = np.ones((h, w), dtype=bool)
+        
+        bbox = bboxes[i] if (bboxes and i < len(bboxes)) else None
+        if bbox is not None:
+            x_min, y_min, x_max, y_max = bbox
+            x_min, x_max = max(0, min(w, x_min)), max(0, min(w, x_max))
+            y_min, y_max = max(0, min(h, y_min)), max(0, min(h, y_max))
+            # 框內設為前景 (False)
+            bg_mask[y_min:y_max, x_min:x_max] = False
+            
+        # 2. 將 3D 點雲地圖對應像素的「置信度 (Confidence)」直接歸零！
+        if hasattr(res, 'im_conf'):
+            conf = res.im_conf[i]
+            if isinstance(conf, torch.Tensor):
+                mask_tensor = torch.from_numpy(bg_mask).to(conf.device)
+                # 使用 copy 就已經是獨立物件，這裡直接 inplace 修改
+                conf[mask_tensor] = 0
+                res.im_conf[i] = conf
+            else:
+                conf[bg_mask] = 0
+                res.im_conf[i] = conf
+        
+        # 3. 也需要將回傳的 confidence list 給歸零 (如果有的話)
+        if hasattr(res, 'conf') and res.conf is not None:
+            conf_flat = res.conf[i]
+            if isinstance(conf_flat, torch.Tensor):
+                mask_tensor_flat = torch.from_numpy(bg_mask.ravel()).to(conf_flat.device)
+                conf_flat[mask_tensor_flat] = 0
+                res.conf[i] = conf_flat
+            else:
+                conf_flat[bg_mask.ravel()] = 0
+                res.conf[i] = conf_flat
+
+    return res
+
+def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=False, dino_fusion=False,
                             clean_depth=False, transparent_cams=False, cam_size=0.05, TSDF_thresh=0):
     if scene_state is None:
         return None
@@ -190,31 +220,53 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
         return None
 
     scene = scene_state.sparse_ga
+        
     rgbimg = scene.imgs
     focals = scene.get_focals().cpu()
     cams2world = scene.get_im_poses().cpu()
 
+    # 1. Extract the aligned dense points and confidences WITHOUT modifying the scene object
     if TSDF_thresh > 0:
         tsdf = TSDFPostProcess(scene, TSDF_thresh=TSDF_thresh)
         pts3d, _, confs = to_numpy(tsdf.get_dense_pts3d(clean_depth=clean_depth))
     else:
         pts3d, _, confs = to_numpy(scene.get_dense_pts3d(clean_depth=clean_depth))
-    msk = to_numpy([c > min_conf_thr for c in confs])
 
-    # ========== 使用緩存的多視角 Grounding DINO 裁剪 ==========
-    cropped_masks = []
-    for i in range(len(msk)):
-        bbox = scene_state.bboxes[i] if (scene_state.bboxes and i < len(scene_state.bboxes)) else None
-        c_mask = _crop_mask_to_bbox(msk[i], bbox)
-        cropped_masks.append(c_mask)
-    msk = cropped_masks
+    # 2. Apply Soft Attenuation based on DINO bounding boxes
+    if dino_fusion and scene_state.bboxes:
+        attenuation_factor = 0.1  # Softly suppress background instead of hard zeroing
+        for i in range(len(confs)):
+            bbox = scene_state.bboxes[i] if i < len(scene_state.bboxes) else None
+            
+            if bbox is not None:
+                x_min, y_min, x_max, y_max = bbox
+                h, w = confs[i].shape
+                
+                # Boundary safety
+                x_min, x_max = max(0, min(w, x_min)), max(0, min(w, x_max))
+                y_min, y_max = max(0, min(h, y_min)), max(0, min(h, y_max))
+                
+                # Create an attenuated copy of the confidence map
+                attenuated_conf = confs[i] * attenuation_factor
+                
+                # Restore original high confidence ONLY inside the bounding box
+                attenuated_conf[y_min:y_max, x_min:x_max] = confs[i][y_min:y_max, x_min:x_max]
+                
+                confs[i] = attenuated_conf
+            else:
+                # If no bbox found, attenuate the entire image
+                confs[i] = confs[i] * attenuation_factor
+
+    # 3. Create the final mask using the default MASt3R thresholding logic
+    # Background confidences are now 10% of their original value, likely falling below min_conf_thr
+    msk = to_numpy([c > min_conf_thr for c in confs])
 
     return _convert_scene_output_to_glb(outfile, rgbimg, pts3d, msk, focals, cams2world, as_pointcloud=as_pointcloud,
                                         transparent_cams=transparent_cams, cam_size=cam_size, silent=silent)
 
 def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model, device, silent, image_size,
                             current_scene_state, filelist, optim_level, lr1, niter1, lr2, niter2, min_conf_thr,
-                            matching_conf_thr, as_pointcloud, mask_sky, clean_depth, transparent_cams, cam_size,
+                            matching_conf_thr, as_pointcloud, dino_fusion, clean_depth, transparent_cams, cam_size,
                             scenegraph_type, winsize, win_cyclic, refid, TSDF_thresh, shared_intrinsics, **kw):
     imgs = load_images(filelist, size=image_size, verbose=not silent)
     if len(imgs) == 1:
@@ -290,7 +342,7 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
     pointcloud_bbox = bboxes[0] if bboxes else None
     scene_state = SparseGAState(scene, gradio_delete_cache, cache_dir, outfile_name, pointcloud_bbox, bboxes=bboxes)
     
-    outfile = get_3D_model_from_scene(silent, scene_state, min_conf_thr, as_pointcloud, mask_sky,
+    outfile = get_3D_model_from_scene(silent, scene_state, min_conf_thr, as_pointcloud, dino_fusion,
                                       clean_depth, transparent_cams, cam_size, TSDF_thresh)
     
     return scene_state, outfile, debug_images
@@ -407,7 +459,7 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
                 TSDF_thresh = gradio.Slider(label="TSDF Threshold", value=0., minimum=0., maximum=1., step=0.01)
             with gradio.Row():
                 as_pointcloud = gradio.Checkbox(value=True, label="As pointcloud")
-                mask_sky = gradio.Checkbox(value=False, label="Mask sky")
+                dino_fusion = gradio.Checkbox(value=False, label="DINO Fusion (Filter Background)")
                 clean_depth = gradio.Checkbox(value=True, label="Clean-up depthmaps")
                 transparent_cams = gradio.Checkbox(value=False, label="Transparent cameras")
 
@@ -427,36 +479,36 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
                               outputs=[graph_opt, winsize, win_cyclic, refid])
             run_btn.click(fn=recon_fun,
                           inputs=[scene, inputfiles, optim_level, lr1, niter1, lr2, niter2, min_conf_thr, matching_conf_thr,
-                                  as_pointcloud, mask_sky, clean_depth, transparent_cams, cam_size,
+                                  as_pointcloud, dino_fusion, clean_depth, transparent_cams, cam_size,
                                   scenegraph_type, winsize, win_cyclic, refid, TSDF_thresh, shared_intrinsics],
                           outputs=[scene, outmodel, dino_gallery])
             # 注意：下面的 slider 回調函數只返回 outmodel，所以 Gallery 不會受影響而報錯
             min_conf_thr.release(fn=model_from_scene_fun,
-                                 inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+                                 inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                          clean_depth, transparent_cams, cam_size, TSDF_thresh],
                                  outputs=outmodel)
             cam_size.change(fn=model_from_scene_fun,
-                            inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+                            inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                     clean_depth, transparent_cams, cam_size, TSDF_thresh],
                             outputs=outmodel)
             TSDF_thresh.change(fn=model_from_scene_fun,
-                               inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+                               inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                        clean_depth, transparent_cams, cam_size, TSDF_thresh],
                                outputs=outmodel)
             as_pointcloud.change(fn=model_from_scene_fun,
-                                 inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+                                 inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                          clean_depth, transparent_cams, cam_size, TSDF_thresh],
                                  outputs=outmodel)
-            mask_sky.change(fn=model_from_scene_fun,
-                            inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+            dino_fusion.change(fn=model_from_scene_fun,
+                            inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                     clean_depth, transparent_cams, cam_size, TSDF_thresh],
                             outputs=outmodel)
             clean_depth.change(fn=model_from_scene_fun,
-                               inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+                               inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                        clean_depth, transparent_cams, cam_size, TSDF_thresh],
                                outputs=outmodel)
             transparent_cams.change(model_from_scene_fun,
-                                    inputs=[scene, min_conf_thr, as_pointcloud, mask_sky,
+                                    inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion,
                                             clean_depth, transparent_cams, cam_size, TSDF_thresh],
                                     outputs=outmodel)
     demo.launch(share=share, server_name=server_name, server_port=server_port)
