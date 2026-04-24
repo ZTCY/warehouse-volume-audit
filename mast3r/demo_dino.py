@@ -71,10 +71,10 @@ GROUNDING_DINO_TEXT_PROMPT = 'cardboard boxes . pallet .'
 GROUNDING_DINO_BOX_THRESHOLD = 0.25
 GROUNDING_DINO_TEXT_THRESHOLD = 0.25
 
-def _get_best_box_xyxy(image1_path, silent=False):
+def _get_all_boxes_xyxy(image1_path, processor, grounding_model, silent=False):
+    """返回所有高于阈值的检测框列表 [(x1,y1,x2,y2), ...] 与调试图片。
+    processor & grounding_model 由外部预先加载并传入，避免重复加载。"""
     image = Image.open(image1_path).convert('RGB')
-    processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
-    grounding_model = AutoModelForZeroShotObjectDetection.from_pretrained(GROUNDING_DINO_MODEL_ID)
 
     inputs = processor(images=image, text=GROUNDING_DINO_TEXT_PROMPT, return_tensors='pt')
     with torch.no_grad():
@@ -87,26 +87,28 @@ def _get_best_box_xyxy(image1_path, silent=False):
 
     if not results or results[0].get('boxes') is None or len(results[0].get('boxes')) == 0:
         if not silent: print(f'Grounding DINO found no boxes for {image1_path}')
-        return None, image # 返回沒有框的原圖 (PIL 格式)
+        return [], image  # 空列表 + 原圖 (PIL 格式)
 
     result = results[0]
     boxes = result.get('boxes')
-    scores = result.get('scores')
-    scores_np = scores.detach().cpu().numpy()
-    best_idx = int(np.argmax(scores_np))
-    best_box = boxes[best_idx].detach().cpu().numpy()
-    x_min, y_min, x_max, y_max = [int(v) for v in best_box]
+    boxes_np = boxes.detach().cpu().numpy()
 
-    # === 畫紅框 ===
+    # 所有高於閾值的框都保留
+    all_boxes = []
+    for box in boxes_np:
+        x_min, y_min, x_max, y_max = [int(v) for v in box]
+        all_boxes.append((x_min, y_min, x_max, y_max))
+
+    # 畫所有框（多目標可視化）
     img_np = np.array(image)
-    cv2.rectangle(img_np, (x_min, y_min), (x_max, y_max), (255, 0, 0), 5)
-    # 將 Numpy Array 轉回 PIL Image 格式，確保 Gradio Gallery 百分之百能解析
+    for (x_min, y_min, x_max, y_max) in all_boxes:
+        cv2.rectangle(img_np, (x_min, y_min), (x_max, y_max), (255, 0, 0), 5)
     debug_img = Image.fromarray(img_np)
 
     if not silent:
-        print(f'Grounding DINO best bbox for {image1_path}: {[x_min, y_min, x_max, y_max]}')
-    
-    return (x_min, y_min, x_max, y_max), debug_img
+        print(f'Grounding DINO found {len(all_boxes)} box(es) for {image1_path}: {all_boxes}')
+
+    return all_boxes, debug_img
 
 def _crop_mask_to_bbox(mask, bbox):
     if bbox is None:
@@ -171,46 +173,6 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
     scene.export(file_obj=outfile)
     return outfile
 
-def fusion(scene, bboxes):
-    res = copy.deepcopy(scene)
-    for i in range(len(res.imgs)):
-        h, w = res.imgs[i].shape[:2]
-        # 1. 取得這張 2D 原圖背景遮罩（一個二維的 Boolean 矩陣，預設全為背景 = True）
-        bg_mask = np.ones((h, w), dtype=bool)
-        
-        bbox = bboxes[i] if (bboxes and i < len(bboxes)) else None
-        if bbox is not None:
-            x_min, y_min, x_max, y_max = bbox
-            x_min, x_max = max(0, min(w, x_min)), max(0, min(w, x_max))
-            y_min, y_max = max(0, min(h, y_min)), max(0, min(h, y_max))
-            # 框內設為前景 (False)
-            bg_mask[y_min:y_max, x_min:x_max] = False
-            
-        # 2. 將 3D 點雲地圖對應像素的「置信度 (Confidence)」直接歸零！
-        if hasattr(res, 'im_conf'):
-            conf = res.im_conf[i]
-            if isinstance(conf, torch.Tensor):
-                mask_tensor = torch.from_numpy(bg_mask).to(conf.device)
-                # 使用 copy 就已經是獨立物件，這裡直接 inplace 修改
-                conf[mask_tensor] = 0
-                res.im_conf[i] = conf
-            else:
-                conf[bg_mask] = 0
-                res.im_conf[i] = conf
-        
-        # 3. 也需要將回傳的 confidence list 給歸零 (如果有的話)
-        if hasattr(res, 'conf') and res.conf is not None:
-            conf_flat = res.conf[i]
-            if isinstance(conf_flat, torch.Tensor):
-                mask_tensor_flat = torch.from_numpy(bg_mask.ravel()).to(conf_flat.device)
-                conf_flat[mask_tensor_flat] = 0
-                res.conf[i] = conf_flat
-            else:
-                conf_flat[bg_mask.ravel()] = 0
-                res.conf[i] = conf_flat
-
-    return res
-
 def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=False, dino_fusion=False,
                             clean_depth=False, transparent_cams=False, cam_size=0.05, TSDF_thresh=0):
     if scene_state is None:
@@ -232,26 +194,27 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
     else:
         pts3d, _, confs = to_numpy(scene.get_dense_pts3d(clean_depth=clean_depth))
 
-    # 2. Apply Soft Attenuation based on DINO bounding boxes
+    # 2. Apply Soft Attenuation based on DINO bounding boxes (multi-box union)
     if dino_fusion and scene_state.bboxes:
         attenuation_factor = 0.1  # Softly suppress background instead of hard zeroing
         for i in range(len(confs)):
-            bbox = scene_state.bboxes[i] if i < len(scene_state.bboxes) else None
+            image_boxes = scene_state.bboxes[i] if i < len(scene_state.bboxes) else None
             
-            if bbox is not None:
-                x_min, y_min, x_max, y_max = bbox
+            if image_boxes is not None and len(image_boxes) > 0:
                 h, w = confs[i].shape
                 
-                # Boundary safety
-                x_min, x_max = max(0, min(w, x_min)), max(0, min(w, x_max))
-                y_min, y_max = max(0, min(h, y_min)), max(0, min(h, y_max))
+                # Build a union mask of all detected boxes for this view
+                union_mask = np.zeros((h, w), dtype=bool)
+                for bbox in image_boxes:
+                    x_min, y_min, x_max, y_max = bbox
+                    x_min, x_max = max(0, min(w, x_min)), max(0, min(w, x_max))
+                    y_min, y_max = max(0, min(h, y_min)), max(0, min(h, y_max))
+                    if x_max > x_min and y_max > y_min:
+                        union_mask[y_min:y_max, x_min:x_max] = True
                 
-                # Create an attenuated copy of the confidence map
+                # Attenuate everything outside the union mask
                 attenuated_conf = confs[i] * attenuation_factor
-                
-                # Restore original high confidence ONLY inside the bounding box
-                attenuated_conf[y_min:y_max, x_min:x_max] = confs[i][y_min:y_max, x_min:x_max]
-                
+                attenuated_conf[union_mask] = confs[i][union_mask]
                 confs[i] = attenuated_conf
             else:
                 # If no bbox found, attenuate the entire image
@@ -323,21 +286,23 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
     else:
         outfile_name = tempfile.mktemp(suffix='_scene.glb', dir=outdir)
 
-    # === 新增：預計算並收集所有視角的 DINO 預測結果 ===
+    # === DINO 模型只加載一次，所有視角復用 ===
+    processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
+    grounding_model = AutoModelForZeroShotObjectDetection.from_pretrained(GROUNDING_DINO_MODEL_ID)
+    
     bboxes = []
     debug_images = []
     
     for img_path in filelist:
         actual_path = img_path[:-2] if img_path.endswith('_2') else img_path
-        bbox_result = _get_best_box_xyxy(actual_path, silent=silent)
+        boxes, debug_img = _get_all_boxes_xyxy(actual_path, processor, grounding_model, silent=silent)
         
-        if bbox_result[0] is not None:
-            box, debug_img = bbox_result
-            bboxes.append(box)
+        if boxes:
+            bboxes.append(boxes)
             debug_images.append(debug_img)
         else:
             bboxes.append(None)
-            debug_images.append(bbox_result[1])
+            debug_images.append(debug_img)
 
     pointcloud_bbox = bboxes[0] if bboxes else None
     scene_state = SparseGAState(scene, gradio_delete_cache, cache_dir, outfile_name, pointcloud_bbox, bboxes=bboxes)
