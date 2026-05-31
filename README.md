@@ -16,9 +16,9 @@
 
 ## 📖 Overview
 
-This project is a fork of [MASt3R](https://github.com/naver/mast3r) that adds **DINO-based background filtering** and **voxelization-based volume estimation** to the 3D reconstruction pipeline.
+This project is a fork of [MASt3R](https://github.com/naver/mast3r) that adds **DINO-based background filtering**, **point cloud denoising (RANSAC + SOR)**, and **voxelization-based volume estimation** to the 3D reconstruction pipeline.
 
-Built on top of [DUSt3R](https://github.com/naver/dust3r), it enables fast, learning-based 3D reconstruction from unconstrained image sets, with semantic-aware background removal and volume calculation capabilities.
+Built on top of [DUSt3R](https://github.com/naver/dust3r), it enables fast, learning-based 3D reconstruction from unconstrained image sets, with semantic-aware background removal, geometry denoising, and volume calculation capabilities.
 
 ### ✨ Key Features
 
@@ -26,6 +26,7 @@ Built on top of [DUSt3R](https://github.com/naver/dust3r), it enables fast, lear
 |---------|-------------|
 | 🔍 **3D Reconstruction** | Fast feed-forward 3D scene reconstruction from multi-view images using MASt3R |
 | 🎯 **DINO Background Filtering** | Semantic-aware background removal using Grounding DINO + SAM |
+| 🧹 **Point Cloud Denoising** | RANSAC ground plane removal + SOR (Statistical Outlier Removal) for clean geometry |
 | 📦 **Volume Estimation** | Voxelization-based volume calculation from reconstructed 3D scenes |
 | 🖥️ **Interactive Gradio Demo** | Web UI for easy experimentation |
 
