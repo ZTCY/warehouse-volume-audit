@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "sessions": {
+    "cb092145c05943bbbfec6b510c0cda54": [
+      {
+        "expertId": "AiEngineer",
+        "name": "深网网",
+        "profession": "AI工程师",
+        "avatarUrl": "https://acc-1258344699.cos.accelerate.myqcloud.com/workbuddy/experts/avatars/02-Engineering/AiEngineer/AiEngineer.png",
+        "promptUrl": "https://acc-1258344699.cos.accelerate.myqcloud.com/workbuddy/experts/experts/02-Engineering/AiEngineer/AiEngineer_zh.md",
+        "usedAt": 1777044911944,
+        "industryId": "02-Engineering"
+      }
+    ]
+  },
+  "lastUpdated": 1777056226208
+}

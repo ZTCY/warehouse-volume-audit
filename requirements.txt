@@ -1,1 +1,20 @@
+# Additional dependencies for NovaSense 3DC (on top of dust3r/requirements.txt)
+# Install both: pip install -r requirements.txt && pip install -r dust3r/requirements.txt
+
+# DINO / SAM (required for demo_dino.py)
+transformers>=4.30
+accelerate
+huggingface-hub[torch]>=0.22
+
+# scikit-learn (clustering / RANSAC utilities)
 scikit-learn
+
+# Optional: HEIC image support
+pillow-heif
+
+# Optional: visloc (visual localization)
+# pycolmap
+# poselib
+# kapture
+# kapture-localization
+# numpy-quaternion
