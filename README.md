@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Gradisen/NovaSense_3DC/stargazers"><img src="https://img.shields.io/github/stars/Gradisen/NovaSense_3DC?style=social" alt="Stars"></a>
+  <a href="https://github.com/ZTCY/MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization/stargazers"><img src="https://img.shields.io/github/stars/ZTCY/MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization?style=social" alt="Stars"></a>
   <img src="https://img.shields.io/badge/Python-3.11+-blue.svg" alt="Python">
   <img src="https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-orange.svg" alt="License">
   <img src="https://img.shields.io/badge/GPU-CUDA%2012.1+-green.svg" alt="CUDA">
@@ -61,8 +61,8 @@ Built on top of [DUSt3R](https://github.com/naver/dust3r), it enables fast, lear
 
 ```bash
 # 1. Clone this repository
-git clone https://github.com/Gradisen/NovaSense_3DC.git
-cd NovaSense_3DC
+git clone https://github.com/ZTCY/MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization.git
+cd MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization
 
 # 2. Create and activate conda environment
 conda create -n novasense python=3.11
