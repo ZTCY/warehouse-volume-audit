@@ -130,3 +130,8 @@ dmypy.json
 
 # Model Checkpoints
 checkpoints/
+
+# Local tool state and generated outputs
+.workbuddy/
+.vscode/
+output/

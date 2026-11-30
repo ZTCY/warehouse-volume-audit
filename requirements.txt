@@ -1,4 +1,4 @@
-# Additional dependencies for NovaSense 3DC (on top of dust3r/requirements.txt)
+# Additional dependencies for Warehouse Volume Audit (on top of dust3r/requirements.txt)
 # Install both: pip install -r requirements.txt && pip install -r dust3r/requirements.txt
 
 # DINO / SAM (required for demo_dino.py)

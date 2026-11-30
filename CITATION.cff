@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you reference this implementation, please cite this metadata and the upstream MASt3R and DUSt3R projects."
+title: "Warehouse Volume Audit"
+type: software
+authors:
+  - family-names: "Zheng"
+    given-names: "Tse Chi Yan"
+    alias: "Yan"
+    website: "https://github.com/ZTCY"
+repository-code: "https://github.com/ZTCY/warehouse-volume-audit"
+license: CC-BY-NC-SA-4.0
+abstract: >-
+  A fail-closed MASt3R, DINO, SAM, and reconstructed-ArUco pipeline for metric
+  reconstruction and volume evaluation of controlled solid-box captures.
+keywords:
+  - 3d-reconstruction
+  - volume-estimation
+  - mast3r
+  - grounding-dino
+  - segment-anything
+  - aruco
+  - warehouse-robotics

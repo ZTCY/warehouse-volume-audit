@@ -923,15 +923,18 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
 
     def get_context(delete_cache):
         css = """.gradio-container {margin: 0 !important; min-width: 100%};"""
-        title = "MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization"
+        title = "Warehouse Volume Audit"
         if delete_cache:
             return gradio.Blocks(css=css, title=title, delete_cache=(delete_cache, delete_cache))
         else:
-            return gradio.Blocks(css=css, title="MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization")
+            return gradio.Blocks(css=css, title="Warehouse Volume Audit")
 
     with get_context(gradio_delete_cache) as demo:
         scene = gradio.State(None)
-        gradio.Markdown("# NovaSense 3DC\n3D Reconstruction with DINO Background Filtering")
+        gradio.Markdown(
+            "# Warehouse Volume Audit\n"
+            "Controlled solid-box 3D reconstruction and metric volume estimation"
+        )
         with gradio.Column():
             inputfiles = gradio.File(file_count="multiple")
 
@@ -1068,7 +1071,7 @@ if __name__ == '__main__':
     import os
     import tempfile
 
-    parser = argparse.ArgumentParser(description='NovaSense 3DC Demo')
+    parser = argparse.ArgumentParser(description='Warehouse Volume Audit demo')
     parser.add_argument('--model', type=str,
                         default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                             '..', 'checkpoints',

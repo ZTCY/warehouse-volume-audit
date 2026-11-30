@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-NovaSense 3DC — Volume Estimator
-================================
+Warehouse Volume Audit — Volume Estimator
+=========================================
 当前模块只实现确定性的 RANSAC 地板平面拟合。
 
 The interactive demo still uses the elevation-map accumulation in
