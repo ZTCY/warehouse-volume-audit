@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import struct
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -40,17 +41,17 @@ def test_readme_uses_current_demo_assets_and_keeps_links_valid() -> None:
         assert stale not in text
 
     expected = {
-        "assets/readme/hero.svg",
-        "assets/readme/warehouse-brick-grid.jpg",
+        "assets/readme/hero-audit-instrument.png",
+        "assets/readme/warehouse-brick-grid-grid.jpg",
         "assets/readme/warehouse-tall-stack.jpg",
         "assets/readme/warehouse-long-aspect.jpg",
         "assets/readme/eight-view-capture.jpg",
         "assets/readme/annotated-long-aspect.jpg",
-        "assets/demo/overview.jpg",
-        "assets/demo/geometry.jpg",
-        "assets/demo/metrics.jpg",
+        "assets/readme/audit-ui-overview.jpg",
+        "assets/readme/audit-geometry.jpg",
     }
     assert all(asset in text for asset in expected)
+    assert "assets/readme/hero.svg" not in text
 
     parser = _LocalReferenceParser()
     parser.feed(text)
@@ -60,34 +61,42 @@ def test_readme_uses_current_demo_assets_and_keeps_links_valid() -> None:
         if path is not None:
             assert path.exists(), f"broken README reference: {reference}"
 
-    for name in ("overview.jpg", "geometry.jpg", "metrics.jpg"):
-        image = REPO_ROOT / "assets" / "demo" / name
-        assert image.stat().st_size > 10_000
-        assert image.read_bytes()[:2] == b"\xff\xd8"
-
     for name in (
-        "warehouse-brick-grid.jpg",
+        "warehouse-brick-grid-grid.jpg",
         "warehouse-tall-stack.jpg",
         "warehouse-long-aspect.jpg",
         "eight-view-capture.jpg",
         "annotated-long-aspect.jpg",
+        "audit-ui-overview.jpg",
+        "audit-geometry.jpg",
     ):
         image = REPO_ROOT / "assets" / "readme" / name
         assert image.stat().st_size > 10_000
         assert image.read_bytes()[:2] == b"\xff\xd8"
 
 
-def test_readme_hero_is_github_safe_and_self_contained() -> None:
-    hero = README.parent / "assets" / "readme" / "hero.svg"
-    svg = hero.read_text(encoding="utf-8")
+def test_readme_hero_is_renderable_and_bounded() -> None:
+    hero = README.parent / "assets" / "readme" / "hero-audit-instrument.png"
+    data = hero.read_bytes()
 
-    assert 'viewBox="0 0 1200 380"' in svg
-    assert "<title" in svg
-    assert "<desc" in svg
-    assert 'fill="#F5F2EA"' in svg
-    assert "<script" not in svg
-    assert "<foreignObject" not in svg
-    assert "http://www.w3.org/2000/svg" in svg
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", data[16:24]) == (1200, 480)
+    assert hero.stat().st_size < 600_000
+
+    source = (
+        README.parent
+        / "assets"
+        / "readme"
+        / "source"
+        / "hero-audit-instrument.html"
+    )
+    html = source.read_text(encoding="utf-8")
+    assert "../warehouse-brick-grid.jpg" in html
+    assert "CAMERA PASS" in html
+    assert "ARUCO PASS" in html
+    assert "m³ VALID" in html
+    assert "Single accepted scene" not in html
+    assert "cam_005" not in html
 
 
 def test_readme_render_assets_are_documented_in_attribution() -> None:
@@ -96,11 +105,14 @@ def test_readme_render_assets_are_documented_in_attribution() -> None:
     )
     for name in (
         "warehouse-brick-grid.jpg",
+        "warehouse-brick-grid-grid.jpg",
         "warehouse-tall-stack.jpg",
         "warehouse-long-aspect.jpg",
         "eight-view-capture.jpg",
         "annotated-long-aspect.jpg",
-        "hero.svg",
+        "audit-ui-overview.jpg",
+        "audit-geometry.jpg",
+        "hero-audit-instrument.png",
     ):
         assert f"assets/readme/{name}" in attribution
 

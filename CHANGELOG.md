@@ -7,8 +7,9 @@
 - Added cross-view, dimensional, camera-gate, and reconstructed-ArUco contracts.
 - Added the fixed four-scene v9 benchmark and retained failed paths.
 - Added asset attribution for render-derived UI screenshots.
-- Rebuilt the README around evidence-first presentation with a GitHub-safe SVG
-  hero and controlled render, capture, geometry, and metrics imagery.
+- Rebuilt the README around an evidence-first Audit Instrument presentation
+  with a real-render hero, clean capture imagery, and large-label visual
+  evidence.
 - Added public contract tests, CI, repository templates, and a documented
   engineering roadmap.
 
