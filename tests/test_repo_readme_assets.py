@@ -40,6 +40,12 @@ def test_readme_uses_current_demo_assets_and_keeps_links_valid() -> None:
         assert stale not in text
 
     expected = {
+        "assets/readme/hero.svg",
+        "assets/readme/warehouse-brick-grid.jpg",
+        "assets/readme/warehouse-tall-stack.jpg",
+        "assets/readme/warehouse-long-aspect.jpg",
+        "assets/readme/eight-view-capture.jpg",
+        "assets/readme/annotated-long-aspect.jpg",
         "assets/demo/overview.jpg",
         "assets/demo/geometry.jpg",
         "assets/demo/metrics.jpg",
@@ -59,6 +65,45 @@ def test_readme_uses_current_demo_assets_and_keeps_links_valid() -> None:
         assert image.stat().st_size > 10_000
         assert image.read_bytes()[:2] == b"\xff\xd8"
 
+    for name in (
+        "warehouse-brick-grid.jpg",
+        "warehouse-tall-stack.jpg",
+        "warehouse-long-aspect.jpg",
+        "eight-view-capture.jpg",
+        "annotated-long-aspect.jpg",
+    ):
+        image = REPO_ROOT / "assets" / "readme" / name
+        assert image.stat().st_size > 10_000
+        assert image.read_bytes()[:2] == b"\xff\xd8"
+
+
+def test_readme_hero_is_github_safe_and_self_contained() -> None:
+    hero = README.parent / "assets" / "readme" / "hero.svg"
+    svg = hero.read_text(encoding="utf-8")
+
+    assert 'viewBox="0 0 1200 380"' in svg
+    assert "<title" in svg
+    assert "<desc" in svg
+    assert 'fill="#F5F2EA"' in svg
+    assert "<script" not in svg
+    assert "<foreignObject" not in svg
+    assert "http://www.w3.org/2000/svg" in svg
+
+
+def test_readme_render_assets_are_documented_in_attribution() -> None:
+    attribution = (REPO_ROOT / "docs" / "ASSET_ATTRIBUTIONS.md").read_text(
+        encoding="utf-8"
+    )
+    for name in (
+        "warehouse-brick-grid.jpg",
+        "warehouse-tall-stack.jpg",
+        "warehouse-long-aspect.jpg",
+        "eight-view-capture.jpg",
+        "annotated-long-aspect.jpg",
+        "hero.svg",
+    ):
+        assert f"assets/readme/{name}" in attribution
+
 
 def test_readme_states_scope_and_links_current_benchmark_evidence() -> None:
     text = README.read_text(encoding="utf-8")
@@ -69,4 +114,6 @@ def test_readme_states_scope_and_links_current_benchmark_evidence() -> None:
     assert "4/4 metric-valid" in text
     assert "3/4 volume passes" in text
     assert "1/4 shape passes" in text
+    assert "not a general warehouse perception system" in text
+    assert "The formal gate has not passed" in text
     assert "docs/ASSET_ATTRIBUTIONS.md" in text

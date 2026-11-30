@@ -1,8 +1,9 @@
 # Third-Party Visual Asset Attributions
 
-Reviewed 2026-12-01. This file documents the render-derived UI screenshots in
-`assets/demo/` and the CC BY 4.0 appearance assets visible in them. It does not
-grant rights to the raw Unreal assets or imply endorsement by any contributor.
+Reviewed 2026-12-01. This file documents the render-derived README images in
+`assets/readme/`, the UI screenshots in `assets/demo/`, and the CC BY 4.0
+appearance assets visible in them. It does not grant rights to the raw Unreal
+assets or imply endorsement by any contributor.
 
 ## Attribution for the active scene
 
@@ -52,8 +53,42 @@ only render-derived screenshots and does not publish the raw asset package.
   - Modification: cropped to the machine-generated shape-metrics section and
     JPEG-encoded.
 
-The screenshots show machine-generated metrics for one synthetic cuboid. They
-are not a population-level benchmark or evidence of real-world generalization.
+## README render provenance
+
+- `assets/readme/warehouse-brick-grid.jpg`
+  - Original:
+    `warehouse_volume_audit_v1/preview_bundle_run_d/renders/held_out_count_036_brick_grid/cam_005.png`
+  - Modification: PNG-to-JPEG conversion with progressive encoding.
+- `assets/readme/warehouse-tall-stack.jpg`
+  - Original:
+    `warehouse_volume_audit_v1/preview_bundle_run_d/renders/held_out_count_036_tall_stack/cam_005.png`
+  - Modification: PNG-to-JPEG conversion with progressive encoding.
+- `assets/readme/warehouse-long-aspect.jpg`
+  - Original:
+    `warehouse_volume_audit_v1/preview_bundle_run_d/renders/held_out_count_036_long_aspect/cam_005.png`
+  - Modification: PNG-to-JPEG conversion with progressive encoding.
+- `assets/readme/eight-view-capture.jpg`
+  - Original: `demo/acceptance/screenshots/iab-10-full-page.jpg`
+  - Modification: cropped to the accepted eight-view capture gallery and
+    JPEG-encoded.
+- `assets/readme/annotated-long-aspect.jpg`
+  - Original:
+    `warehouse_volume_audit_v1/preview_bundle_run_d/previews/held_out_count_036_long_aspect/annotated_preview.jpg`
+  - Modification: resized to 1200 pixels wide and JPEG-encoded. Green and
+    yellow lines are machine-generated geometry/instance annotations.
+- `assets/readme/hero.svg`
+  - Original project-native vector artwork; no third-party image is embedded.
+
+The source artifacts are maintained in the parent simulator project at
+`warehouse-sim-benchmark/artifacts/`. The README copies only rendered or
+UI-cropped pixels. It does not redistribute Unreal project files, raw
+`.uasset` files, or source textures.
+
+The render-derived images show controlled synthetic scene/layout previews or
+machine-generated output for one accepted synthetic cuboid. They are not a
+population-level learned benchmark or evidence of real-world generalization.
+The contact sheets mentioned in the parent benchmark report are likewise
+layout-preview coverage, not per-scene learned accuracy results.
 
 ## Audit evidence
 

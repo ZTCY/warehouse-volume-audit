@@ -1,89 +1,101 @@
-<div align="center">
+<p align="center">
+  <a href="#accepted-evidence">
+    <img src="assets/readme/hero.svg" width="100%"
+         alt="Warehouse Volume Audit: auditable metric volume from eight controlled RGB views, with an accepted synthetic case and explicit gated metric path">
+  </a>
+</p>
 
-# Warehouse Volume Audit
+<p align="center">
+  <a href="https://github.com/ZTCY/warehouse-volume-audit/actions/workflows/ci.yml">
+    <img src="https://github.com/ZTCY/warehouse-volume-audit/actions/workflows/ci.yml/badge.svg"
+         alt="CI status">
+  </a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-365F78.svg"
+       alt="Python 3.11 or newer">
+  <img src="https://img.shields.io/badge/PyTorch-2.7-495762.svg"
+       alt="PyTorch 2.7">
+  <img src="https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-6C7780.svg"
+       alt="CC BY-NC-SA 4.0 license">
+</p>
 
-**Metric 3D reconstruction and volume estimation for controlled captures of
-solid, homogeneous pallet stacks.**
+**For 3D perception and robotics engineers who need an auditable metric
+estimate from a controlled capture.** This repository exposes the learned
+front-end, cross-view target association, geometry contracts, and fail-closed
+metric rules. Start with the accepted evidence below, then inspect the v9
+cross-scene limits before adopting it.
 
-[![Tests](https://github.com/ZTCY/warehouse-volume-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/ZTCY/warehouse-volume-audit/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![PyTorch 2.7](https://img.shields.io/badge/PyTorch-2.7-EE4C2C.svg)](https://pytorch.org/)
-[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
+## Accepted evidence
 
-[Results](#results) · [Pipeline](#pipeline) · [Quickstart](#quickstart) ·
-[Limitations](#scope-and-limitations) · [Documentation](#documentation)
+![Accepted Warehouse Volume Audit UI showing a controlled cuboid, eight RGB views, 2.838% volume error, and 0.8177 occupancy IoU](assets/demo/overview.jpg)
 
-<a href="assets/demo/overview.jpg">
-  <img src="assets/demo/overview.jpg"
-       alt="Warehouse Volume Audit showing a controlled synthetic cuboid, 2.838% volume error, and 0.818 occupancy IoU"
-       width="100%">
-</a>
+One controlled synthetic cuboid, captured from eight overlapping views,
+produced a **0.1049 m³** metric prediction against a **0.1080 m³**
+evaluation-only reference. The camera and reconstructed-ArUco scale gates both
+passed.
 
-</div>
+| Signal | Accepted scene |
+|---|---:|
+| Volume error | **2.838%** |
+| Occupancy IoU | **0.8177** |
+| Dimension error | **3.53%** |
+| Reconstructed ArUco scale | **0.901776 units/m** |
 
-> [!IMPORTANT]
-> This is a **Controlled synthetic single-cuboid demo**, not a general
-> warehouse perception system. The measured volume error is **2.838%** for this one
-> scene and **does not establish cross-scene or real-world accuracy**. Across
-> the four-scene v9 suite, the system records **4/4 metric-valid**,
-> **3/4 volume passes** at the 15% preview threshold, and **1/4 shape passes**.
+This is a **Controlled synthetic single-cuboid demo**, not a general warehouse perception system. The result **does not establish cross-scene or real-world accuracy**.
 
-## Why this project exists
+## What it does
 
-Warehouse operators often estimate whether a pallet is full by visual
-inspection. This project turns a short multi-view capture into an auditable
-metric estimate:
+The project turns a short controlled capture into an evidence trail rather than
+an unqualified number:
 
-1. detect and segment the target;
+1. detect the target with Grounding DINO and segment it with SAM;
 2. associate the target across adjacent views without ground-truth identity;
 3. reconstruct dense geometry with MASt3R;
 4. recover metric scale from a reconstructed ArUco reference; and
-5. publish a volume only when the camera and scale gates pass.
+5. publish volume and shape metrics only after the camera and scale gates pass.
 
-The intended operating assumption is narrow and explicit: **one pallet,
-homogeneous solid boxes, tight stacking, and a controlled capture arc**.
+Ground truth is evaluation-only. It never selects a candidate, associates a
+target, sets metric scale, or changes the predicted volume.
 
-## Results
+```mermaid
+flowchart LR
+    A[8 RGB views] --> B[Grounding DINO]
+    B --> C[SAM masks]
+    C --> D[Cross-view association]
+    D --> E[MASt3R reconstruction]
+    E --> F[Dimensional contracts]
+    F --> G{Camera gate}
+    G -->|fail| X[Invalid metric output]
+    G -->|pass| H{ArUco scale gate}
+    H -->|fail| X
+    H -->|pass| I[Geometry candidate]
+    I --> J[Volume and shape metrics]
+```
 
-### Representative accepted scene
+The public tree owns the learned front-end, association, deterministic floor
+baseline, and dimensional contracts. The warehouse adapter, aggregate
+geometry candidates, evaluator, and visual-log generator remain in the parent
+project workspace. See [Architecture](docs/ARCHITECTURE.md) for the boundary.
 
-| Signal | Result | Meaning |
-|---|---:|---|
-| Predicted volume | **0.1049 m³** | Metric-gated reconstruction |
-| Ground-truth volume | **0.1080 m³** | Evaluation only |
-| Relative volume error | **2.838%** | Single accepted synthetic scene |
-| Occupancy IoU | **0.8177** | Shape agreement |
-| Dimension error | **3.53%** | Cuboid dimensions |
-| ArUco scale | **0.901776 units/m** | Accepted from 8 views |
+## Controlled scene coverage
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <a href="assets/demo/geometry.jpg">
-        <img src="assets/demo/geometry.jpg"
-             alt="Predicted and ground-truth geometry with camera and ArUco gates"
-             width="100%">
-      </a><br>
-      <sub><strong>Geometry:</strong> prediction, GT overlay, camera gate, and
-      reconstructed metric scale.</sub>
-    </td>
-    <td align="center" width="50%">
-      <a href="assets/demo/metrics.jpg">
-        <img src="assets/demo/metrics.jpg"
-             alt="Machine-generated shape and evaluation metrics"
-             width="100%">
-      </a><br>
-      <sub><strong>Evaluation:</strong> machine-generated shape, occupancy, and
-      surface metrics.</sub>
-    </td>
-  </tr>
-</table>
+The renders below show three synthetic layouts used to probe aspect ratio and
+stacking. They are **scene/layout previews**, not learned benchmark results.
 
-### Cross-scene v9 snapshot
+| Brick-grid load | Tall stack | Long-aspect load |
+|---|---|---|
+| [![Unreal render of a regular brick-grid pallet load](assets/readme/warehouse-brick-grid.jpg)](assets/readme/warehouse-brick-grid.jpg) | [![Unreal render of a tall stacked pallet load](assets/readme/warehouse-tall-stack.jpg)](assets/readme/warehouse-tall-stack.jpg) | [![Unreal render of a long-aspect pallet load](assets/readme/warehouse-long-aspect.jpg)](assets/readme/warehouse-long-aspect.jpg) |
+| Repeated box grid | Vertical extent | Horizontal extent |
 
-All four attempted scenes remain in the denominator. The fixed protocol uses
-the same detector prompt, eight views, gates, clustering values, and robust-box
-trims for every scene.
+The capture contract is eight RGB views over an approximately 90-degree
+close-up arc with at least 60% adjacent overlap and a metric reference in view.
+
+![Eight-view capture gallery from the accepted Warehouse Volume Audit UI](assets/readme/eight-view-capture.jpg)
+
+## Cross-scene v9 snapshot
+
+v9 keeps all four attempted scenes in the denominator and fixes the detector
+prompt, view count, gates, clustering values, and robust-box trims across the
+suite.
 
 | Scene | Metric valid | Volume ≤15% | Shape pass | Volume error | Occupancy IoU |
 |---|---:|---:|---:|---:|---:|
@@ -92,38 +104,65 @@ trims for every scene.
 | Stacked boxes | yes | yes | no | 12.25% | 0.6723 |
 | Two-box assembly | yes | yes | no | **7.59%** | 0.5988 |
 
-**Aggregate:** median volume error **10.77%**, p90 volume error **19.12%**,
-median occupancy IoU **0.6644**. The formal acceptance gate is not yet passed
-because shape fidelity remains the limiting factor.
+**v9 status:** **4/4 metric-valid**, **3/4 volume passes** at the 15% preview
+threshold, and **1/4 shape passes**. Median volume error is **10.77%**, p90 is
+**19.12%**, and median occupancy IoU is **0.6644**. The formal gate has not passed because shape fidelity remains limiting.
 
-See [BENCHMARK_V9.md](docs/BENCHMARK_V9.md) for the protocol, failed paths, and
-full metrics.
+![Two-view projection for the long-aspect scene, showing green box instances and yellow aggregate geometry](assets/readme/annotated-long-aspect.jpg)
 
-## Pipeline
+The long-aspect case passes the provisional shape check. Scalar volume can pass
+while occupancy remains low in other layouts, so volume alone is not treated as
+evidence of a correct reconstruction.
 
-```mermaid
-flowchart LR
-    A[8 RGB views] --> B[Grounding DINO]
-    B --> C[SAM masks]
-    C --> D[Cross-view target association]
-    D --> E[MASt3R dense reconstruction]
-    E --> F[Dimensional contracts]
-    F --> G{Camera gate}
-    G -->|fail| X[Invalid metric output]
-    G -->|pass| H{ArUco scale gate}
-    H -->|fail| X
-    H -->|pass| I[Geometry candidate]
-    I --> J[Metric volume and shape metrics]
-```
+See [Benchmark v9](docs/BENCHMARK_V9.md) for the fixed protocol, failed paths,
+and full metrics.
 
-Ground truth is evaluation-only. It never selects a detector candidate,
-associates a target, sets metric scale, or generates a predicted volume.
+## Measured output
 
-The public tree owns the learned front-end, target association, deterministic
-floor baseline, and dimensional contracts. The versioned warehouse adapter,
-aggregate robust-box/mesh/occupancy candidates, evaluator, and visual-log
-generator remain in the parent project workspace. See
-[ARCHITECTURE.md](docs/ARCHITECTURE.md) for the repository boundary.
+<table>
+  <tr>
+    <td width="50%">
+      <a href="assets/demo/geometry.jpg">
+        <img src="assets/demo/geometry.jpg"
+             alt="Prediction and ground-truth geometry with camera registration and ArUco scale gates"
+             width="100%">
+      </a>
+    </td>
+    <td width="50%">
+      <a href="assets/demo/metrics.jpg">
+        <img src="assets/demo/metrics.jpg"
+             alt="Machine-generated shape and evaluation metrics for the accepted cuboid"
+             width="100%">
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td><strong>Geometry and gates.</strong> Prediction, GT overlay, camera
+    registration, and reconstructed metric scale.</td>
+    <td><strong>Machine-generated metrics.</strong> Shape, occupancy, surface,
+    and gate diagnostics for the same accepted scene.</td>
+  </tr>
+</table>
+
+## Scope and limitations
+
+> [!IMPORTANT]
+> v9 is not a formal acceptance pass. The 15% volume threshold is a preview
+> milestone, not the 10% formal gate. The 2.838% result belongs to one
+> controlled synthetic solid-box scene.
+
+**In scope:** one pallet-scale target, homogeneous solid boxes, tight stacking,
+a controlled close-up multi-view arc, and comparison against synthetic ground
+truth.
+
+**Out of scope:** arbitrary warehouses, mixed-SKU counting, hollow or irregular
+objects, real-world generalization claims, and unattended capture without
+overlap or metric-reference quality control.
+
+The accepted packages, meshes, masks, checkpoints, run artifacts, and raw
+third-party appearance assets are intentionally excluded. Public screenshots
+are render-derived evidence with attribution; no asset author endorses the
+project.
 
 ## Quickstart
 
@@ -157,8 +196,8 @@ python mast3r\demo_dino.py `
   --device cuda
 ```
 
-The interactive elevation baseline is intentionally labelled as uncalibrated.
-A metric value must pass the reconstructed-ArUco benchmark path.
+The interactive elevation baseline is intentionally uncalibrated. A metric
+value must pass the reconstructed-ArUco benchmark path.
 
 Run the lightweight public contract suite:
 
@@ -166,20 +205,7 @@ Run the lightweight public contract suite:
 python -m pytest tests -q
 ```
 
-## Repository map
-
-```text
-.
-├── mast3r/                  # Front-end, target association, geometry contracts
-├── tests/                   # Fast public contract and packaging tests
-├── docs/                    # Architecture, benchmark, acceptance, attribution
-├── assets/demo/             # Accepted render-derived UI evidence
-├── demo_dino.py             # Compatibility entry point
-├── requirements.txt         # Additional project dependencies
-└── dust3r/                  # Upstream dependency tree
-```
-
-## Engineering guarantees
+## Engineering contracts
 
 - **Original-coordinate detector contract:** DINO boxes and SAM masks are
   checked against original RGB dimensions.
@@ -192,53 +218,37 @@ python -m pytest tests -q
 - **No oracle geometry:** GT masks, identities, dimensions, volumes, poses, and
   alignment scales are evaluation-only.
 
-## Scope and limitations
+## Repository map
 
-**In scope**
+```text
+.
+├── mast3r/                  # Front-end, target association, geometry contracts
+├── tests/                   # Fast public contract and packaging tests
+├── docs/                    # Architecture, benchmark, acceptance, attribution
+├── assets/readme/           # Hero, controlled renders, capture, previews
+├── assets/demo/             # Accepted render-derived UI evidence
+├── demo_dino.py             # Compatibility entry point
+├── requirements.txt         # Additional project dependencies
+└── dust3r/                  # Upstream dependency tree
+```
 
-- controlled close-up multi-view capture;
-- one pallet-scale target;
-- homogeneous solid boxes;
-- tight stacking, without an expected internal hollow volume;
-- comparison of aggregate component geometry against synthetic ground truth.
-
-**Out of scope**
-
-- arbitrary warehouses or unconstrained scenes;
-- mixed-SKU counting;
-- hollow boxes or irregular objects;
-- real-world generalization claims;
-- fully automatic capture without overlap or metric-reference quality control.
-
-The accepted package, meshes, masks, run artifacts, checkpoints, and raw
-third-party appearance assets are intentionally excluded from this repository.
-The included UI screenshots are render-derived evidence with attribution. No
-asset author endorses this project.
-
-## Documentation
+## Documentation and license
 
 | Document | Contents |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Stage contracts, gates, and repository boundary |
 | [Benchmark v9](docs/BENCHMARK_V9.md) | Fixed protocol, metrics, and failed paths |
 | [Acceptance criteria](docs/DEMO_ACCEPTANCE.md) | Formal definition of done |
-| [Asset attributions](docs/ASSET_ATTRIBUTIONS.md) | Image provenance and licenses |
+| [Asset attributions](docs/ASSET_ATTRIBUTIONS.md) | Image provenance, CC BY 4.0, and Unreal terms |
 | [Roadmap](docs/ROADMAP.md) | Remaining engineering priorities |
 | [Changelog](CHANGELOG.md) | Repository-level milestones |
 
-## Citation and license
+If you reference this implementation, use [CITATION.cff](CITATION.cff). It is a
+modified version of [MASt3R](https://github.com/naver/mast3r) and
+[DUSt3R](https://github.com/naver/dust3r) by NAVER Corporation. Upstream source
+and model terms include non-commercial restrictions; this repository remains
+under **CC BY-NC-SA 4.0** and is not relicensed. See [LICENSE](LICENSE),
+[NOTICE](NOTICE), [CHECKPOINTS_NOTICE](CHECKPOINTS_NOTICE), and
+[Asset attributions](docs/ASSET_ATTRIBUTIONS.md).
 
-If you reference this implementation, use the metadata in
-[CITATION.cff](CITATION.cff). The project is a modified version of
-[MASt3R](https://github.com/naver/mast3r) and
-[DUSt3R](https://github.com/naver/dust3r) by NAVER Corporation.
-
-The upstream source and dependent model terms include non-commercial
-restrictions. This repository remains under **CC BY-NC-SA 4.0** and is not
-relicensed. See [LICENSE](LICENSE), [NOTICE](NOTICE),
-[CHECKPOINTS_NOTICE](CHECKPOINTS_NOTICE), and
-[ASSET_ATTRIBUTIONS.md](docs/ASSET_ATTRIBUTIONS.md).
-
-<div align="center">
-  <sub>Formerly <code>MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization</code></sub>
-</div>
+<sub>Formerly `MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization`.</sub>
