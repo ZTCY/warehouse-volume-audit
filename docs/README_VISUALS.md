@@ -35,8 +35,6 @@ neon, glow, glossy gradients, stacked rounded cards, or decorative icon walls.
 | `assets/readme/figures/accepted-scene-gates.png` | Accepted-scene volume, occupancy, and dimension gates | Large metric and threshold labels |
 | `assets/readme/figures/v9-volume-error.png` | Four-scene volume error | Scene labels, values, pass state, and 15% preview limit |
 | `assets/readme/figures/v9-volume-shape.png` | Volume/shape trade-off | Axis labels, four scene labels, threshold labels |
-| `assets/readme/figures/v9-gate-funnel.png` | Attempted-to-shape-pass funnel | Four stage labels, counts, and formal-gate status |
-| `assets/readme/figures/v9-metrics-matrix.png` | Large-label pass and shape-metric matrix | Four scene rows and six metric columns |
 
 No gallery image includes camera IDs, scene IDs, split prefixes, long footer
 text, fine-print attribution, or embedded metric tables.
@@ -83,8 +81,6 @@ Table-to-figure mapping:
 | Accepted evidence readout table | `accepted-scene-gates.png` |
 | v9 scene `Volume error` and `Volume <= 15%` | `v9-volume-error.png` |
 | v9 scene `Volume error`, `Occ. IoU`, and `Shape pass` | `v9-volume-shape.png` |
-| v9 aggregate gate counts and status | `v9-gate-funnel.png` |
-| v9 pass states, `Occ. IoU`, and `Dim. error` | `v9-metrics-matrix.png` |
 
 The source HTML is
 `assets/readme/source/hero-audit-instrument.html`. The render compositor is
@@ -114,5 +110,3 @@ Current checklist:
   15% preview line;
 - volume/shape trade-off: **PASS** — four points and two threshold lines remain
   legible without denser annotations;
-- gate funnel: **PASS** — large 4/4, 4/4, 3/4, and 1/4 stage counts;
-- metrics matrix: **PASS** — large scene, pass, occupancy, and dimension text.

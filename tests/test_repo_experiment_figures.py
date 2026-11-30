@@ -29,9 +29,7 @@ def test_figure_manifest_hashes_and_dimensions_are_current() -> None:
     expected_ids = {
         "volume_error",
         "volume_shape_tradeoff",
-        "gate_funnel",
         "accepted_scene_gates",
-        "metrics_matrix",
     }
     assert {figure["id"] for figure in manifest["figures"]} == expected_ids
 
@@ -55,13 +53,6 @@ def test_figure_manifest_hashes_and_dimensions_are_current() -> None:
 def test_figure_manifest_records_authoritative_sources_and_claims() -> None:
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     assert manifest["generator"] == "tools/render_experiment_figures.py"
-    assert manifest["formal_gate_status"] == "not passed"
-    assert manifest["gate_counts"] == {
-        "attempted": 4,
-        "metric_valid": 4,
-        "volume_pass_preview": 3,
-        "shape_pass": 1,
-    }
     assert manifest["thresholds"] == {
         "preview_volume_max_pct": 15.0,
         "formal_volume_max_pct": 10.0,

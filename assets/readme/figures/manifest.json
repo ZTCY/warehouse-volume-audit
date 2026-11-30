@@ -1,7 +1,7 @@
 {
   "data_snapshot": {
     "path": "assets/readme/figures/v9_metrics.json",
-    "sha256": "04e54cfd980988da8468b524244fde4f1b42b75370480a619ed2af96a4e52d28"
+    "sha256": "8a4308ba72a98ed22fbbbff931df701cef898969d08718312113575497f1f8d0"
   },
   "figures": [
     {
@@ -42,25 +42,6 @@
       "width": 1600
     },
     {
-      "bytes": 42460,
-      "data_source": {
-        "metrics": [
-          "gate_counts.attempted",
-          "gate_counts.metric_valid",
-          "gate_counts.volume_pass_preview",
-          "gate_counts.shape_pass",
-          "formal_gate_status"
-        ],
-        "path": "assets/readme/figures/v9_metrics.json"
-      },
-      "description": "Attempted, metric-valid, volume-preview-pass, and shape-pass counts.",
-      "height": 900,
-      "id": "gate_funnel",
-      "path": "assets/readme/figures/v9-gate-funnel.png",
-      "sha256": "4526ffde65bbaf20f6e16057907bd3ab2b2e5f16532be4a5763a413d76eb568f",
-      "width": 1600
-    },
-    {
       "bytes": 84256,
       "data_source": {
         "metrics": [
@@ -79,35 +60,8 @@
       "path": "assets/readme/figures/accepted-scene-gates.png",
       "sha256": "84c4da4e0e6b1b7a42bee59c4c9a77c2623d3659c94ecf34def8ea9b2eb63d85",
       "width": 1600
-    },
-    {
-      "bytes": 88162,
-      "data_source": {
-        "metrics": [
-          "scenes[].label",
-          "scenes[].metric_valid",
-          "scenes[].volume_pass_preview",
-          "scenes[].shape_pass",
-          "scenes[].occupancy_iou",
-          "scenes[].dimension_error_pct"
-        ],
-        "path": "assets/readme/figures/v9_metrics.json"
-      },
-      "description": "Large-label matrix of v9 pass states and shape metrics.",
-      "height": 900,
-      "id": "metrics_matrix",
-      "path": "assets/readme/figures/v9-metrics-matrix.png",
-      "sha256": "becaf19e7db5560a6b719c550a4e931d857ec71c24f890aedc07f549d685550c",
-      "width": 1600
     }
   ],
-  "formal_gate_status": "not passed",
-  "gate_counts": {
-    "attempted": 4,
-    "metric_valid": 4,
-    "shape_pass": 1,
-    "volume_pass_preview": 3
-  },
   "generator": "tools/render_experiment_figures.py",
   "schema_version": 1,
   "sources": {
@@ -118,17 +72,15 @@
         "dimension_error_pct"
       ],
       "path": "README.md",
-      "sha256": "6d245e86a9a5dbcff96812544edc99558b4eb6aa280643beb69c6b32f347edbd",
+      "sha256": "27fc91ba45841dfb0ee19c1374fbb265b56102789afc1be2d84951b9ebdb2154",
       "table": "Accepted evidence / Readout"
     },
     "cross_scene_results": {
       "metrics": [
-        "metric_valid",
         "volume_pass_preview",
         "shape_pass",
         "volume_error_pct",
-        "occupancy_iou",
-        "dimension_error_pct"
+        "occupancy_iou"
       ],
       "path": "docs/BENCHMARK_V9.md",
       "sha256": "fb53f9443dbc9a863b90d88b6b09c61ea804d9fa3b39b9e707dee6c7c6591350",

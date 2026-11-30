@@ -4,18 +4,9 @@
     "occupancy_iou": 0.8177,
     "volume_error_pct": 2.838
   },
-  "formal_gate_status": "not passed",
-  "gate_counts": {
-    "attempted": 4,
-    "metric_valid": 4,
-    "shape_pass": 1,
-    "volume_pass_preview": 3
-  },
   "scenes": [
     {
-      "dimension_error_pct": 6.26,
       "label": "Long aspect",
-      "metric_valid": true,
       "occupancy_iou": 0.8335,
       "scene_id": "long_aspect_box",
       "shape_pass": true,
@@ -23,9 +14,7 @@
       "volume_pass_preview": true
     },
     {
-      "dimension_error_pct": 14.88,
       "label": "Rotated / tilted",
-      "metric_valid": true,
       "occupancy_iou": 0.6565,
       "scene_id": "rotated_tilted_box",
       "shape_pass": false,
@@ -33,9 +22,7 @@
       "volume_pass_preview": false
     },
     {
-      "dimension_error_pct": 6.35,
       "label": "Stacked boxes",
-      "metric_valid": true,
       "occupancy_iou": 0.6723,
       "scene_id": "stacked_boxes",
       "shape_pass": false,
@@ -43,9 +30,7 @@
       "volume_pass_preview": true
     },
     {
-      "dimension_error_pct": 19.65,
       "label": "Two-box assembly",
-      "metric_valid": true,
       "occupancy_iou": 0.5988,
       "scene_id": "two_box_assembly",
       "shape_pass": false,
@@ -62,17 +47,15 @@
         "dimension_error_pct"
       ],
       "path": "README.md",
-      "sha256": "6d245e86a9a5dbcff96812544edc99558b4eb6aa280643beb69c6b32f347edbd",
+      "sha256": "27fc91ba45841dfb0ee19c1374fbb265b56102789afc1be2d84951b9ebdb2154",
       "table": "Accepted evidence / Readout"
     },
     "cross_scene_results": {
       "metrics": [
-        "metric_valid",
         "volume_pass_preview",
         "shape_pass",
         "volume_error_pct",
-        "occupancy_iou",
-        "dimension_error_pct"
+        "occupancy_iou"
       ],
       "path": "docs/BENCHMARK_V9.md",
       "sha256": "fb53f9443dbc9a863b90d88b6b09c61ea804d9fa3b39b9e707dee6c7c6591350",

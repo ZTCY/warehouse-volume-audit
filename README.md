@@ -101,17 +101,6 @@ These are clean synthetic layout previews, not learned benchmark results.
 | [![Unreal render of a brick-grid pallet load](assets/readme/warehouse-brick-grid-grid.jpg)](assets/readme/warehouse-brick-grid-grid.jpg) | [![Unreal render of a tall stacked pallet load](assets/readme/warehouse-tall-stack.jpg)](assets/readme/warehouse-tall-stack.jpg) | [![Unreal render of a long-aspect pallet load](assets/readme/warehouse-long-aspect.jpg)](assets/readme/warehouse-long-aspect.jpg) |
 | Repeated box grid | Vertical extent | Horizontal extent |
 
-<p align="center">
-  <a href="assets/readme/figures/v9-gate-funnel.png">
-    <img src="assets/readme/figures/v9-gate-funnel.png"
-         alt="V9 gate funnel: four attempted, four metric-valid, three volume-preview-pass, and one shape-pass scene"
-         width="100%">
-  </a>
-</p>
-
-The funnel keeps the full four-scene denominator and marks the formal gate as
-not passed.
-
 <sub><code>AUDIT / 03 · QUICKSTART</code></sub>
 
 ## Quickstart
@@ -197,14 +186,6 @@ the accessible, copyable source layer.
 **v9 status:** **4/4 metric-valid**, **3/4 volume passes** at the 15% preview
 threshold, and **1/4 shape passes**. Median volume error is **10.77%**, p90 is
 **19.12%**, and median occupancy IoU is **0.6644**. The formal gate has not passed because shape fidelity remains limiting.
-
-<p align="center">
-  <a href="assets/readme/figures/v9-metrics-matrix.png">
-    <img src="assets/readme/figures/v9-metrics-matrix.png"
-         alt="Large-label matrix of v9 pass states, occupancy IoU, and dimension error"
-         width="100%">
-  </a>
-</p>
 
 <table>
   <tr>

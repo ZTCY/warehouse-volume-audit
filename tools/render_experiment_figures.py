@@ -60,13 +60,6 @@ FIGURE_METRICS = {
         "thresholds.preview_volume_max_pct",
         "thresholds.shape_occupancy_min",
     ),
-    "gate_funnel": (
-        "gate_counts.attempted",
-        "gate_counts.metric_valid",
-        "gate_counts.volume_pass_preview",
-        "gate_counts.shape_pass",
-        "formal_gate_status",
-    ),
     "accepted_scene_gates": (
         "accepted.volume_error_pct",
         "accepted.occupancy_iou",
@@ -74,14 +67,6 @@ FIGURE_METRICS = {
         "thresholds.formal_volume_max_pct",
         "thresholds.shape_occupancy_min",
         "thresholds.shape_dimension_max_pct",
-    ),
-    "metrics_matrix": (
-        "scenes[].label",
-        "scenes[].metric_valid",
-        "scenes[].volume_pass_preview",
-        "scenes[].shape_pass",
-        "scenes[].occupancy_iou",
-        "scenes[].dimension_error_pct",
     ),
 }
 
@@ -136,14 +121,12 @@ def parse_benchmark_scenes(text: str) -> list[dict]:
                     {
                         "scene_id": scene_id,
                         "label": SCENE_LABELS[scene_id],
-                        "metric_valid": parse_yes_no(record["Metric valid"]),
                         "volume_pass_preview": parse_yes_no(
                             record["Volume <= 15%"]
                         ),
                         "shape_pass": parse_yes_no(record["Shape pass"]),
                         "volume_error_pct": parse_percent(record["Volume error"]),
                         "occupancy_iou": parse_float(record["Occ. IoU"]),
-                        "dimension_error_pct": parse_percent(record["Dim. error"]),
                     }
                 )
             if len(scenes) == 4:
@@ -444,81 +427,6 @@ def render_volume_shape_tradeoff(scenes: list[dict], thresholds: dict) -> Path:
     return save_figure(fig, "v9-volume-shape.png")
 
 
-def render_gate_funnel(counts: dict, formal_status: str) -> Path:
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=200)
-    fig.patch.set_facecolor(INK)
-    fig.patch.set_edgecolor(RULE)
-    fig.patch.set_linewidth(1.2)
-    ax.set_facecolor(INK)
-    stages = [
-        ("Attempted", counts["attempted"], MUTED),
-        ("Metric valid", counts["metric_valid"], TEAL),
-        ("Volume pass", counts["volume_pass_preview"], TEAL),
-        ("Shape pass", counts["shape_pass"], COPPER),
-    ]
-    attempted = counts["attempted"]
-    positions = np.arange(len(stages))[::-1]
-    bar_left = 0.22
-    bar_width = 0.72
-    widths = np.array([count for _, count, _ in stages]) / attempted * bar_width
-    for y, width, (label, count, color) in zip(positions, widths, stages):
-        ax.barh(
-            y,
-            width,
-            left=bar_left,
-            height=0.60,
-            color=color,
-            edgecolor=RULE,
-            linewidth=1.0,
-        )
-        ax.text(
-            bar_left + width / 2,
-            y,
-            f"{count} / {attempted}",
-            color=INK,
-            fontsize=17,
-            fontweight="bold",
-            ha="center",
-            va="center",
-        )
-        ax.text(
-            0.02,
-            y,
-            label.upper(),
-            color=WHITE,
-            fontsize=11,
-            fontweight="bold",
-            ha="left",
-            va="center",
-        )
-    ax.set_xlim(0, 1)
-    ax.set_ylim(-0.35, len(stages) - 0.45)
-    ax.axis("off")
-    fig.text(
-        0.06,
-        0.94,
-        "V9 GATE FUNNEL",
-        color=WHITE,
-        fontsize=14.5,
-        fontweight="bold",
-        ha="left",
-        va="top",
-    )
-    ax.text(
-        1.0,
-        1.035,
-        f"FORMAL GATE: {formal_status.upper()}",
-        transform=ax.transAxes,
-        color=COPPER,
-        fontsize=10.8,
-        fontweight="bold",
-        ha="right",
-        va="bottom",
-    )
-    fig.subplots_adjust(left=0.04, right=0.96, top=0.81, bottom=0.09)
-    return save_figure(fig, "v9-gate-funnel.png")
-
-
 def render_accepted_gates(
     accepted: dict,
     thresholds: dict,
@@ -652,116 +560,6 @@ def render_accepted_gates(
     return save_figure(fig, "accepted-scene-gates.png")
 
 
-def render_metrics_matrix(scenes: list[dict]) -> Path:
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=200)
-    fig.patch.set_facecolor(INK)
-    fig.patch.set_edgecolor(RULE)
-    fig.patch.set_linewidth(1.2)
-    ax.set_facecolor(INK)
-    ax.axis("off")
-
-    left = 0.2
-    right = 0.96
-    top = 0.82
-    bottom = 0.11
-    row_count = len(scenes) + 1
-    row_height = (top - bottom) / row_count
-    col_edges = np.array([0.02, left, 0.40, 0.55, 0.70, 0.84, right])
-    headers = (
-        "SCENE",
-        "METRIC VALID",
-        "VOLUME PASS",
-        "SHAPE PASS",
-        "OCC IOU",
-        "DIM ERROR",
-    )
-    for index, header in enumerate(headers):
-        x0, x1 = col_edges[index], col_edges[index + 1]
-        ax.add_patch(
-            Rectangle(
-                (x0, top - row_height),
-                x1 - x0,
-                row_height,
-                facecolor=GRID,
-                edgecolor=RULE,
-                linewidth=0.8,
-            )
-        )
-        ax.text(
-            (x0 + x1) / 2,
-            top - row_height / 2,
-            header,
-            ha="center",
-            va="center",
-            color=MUTED,
-            fontsize=9.2,
-            fontweight="bold",
-        )
-
-    for row_index, scene in enumerate(scenes, start=1):
-        y0 = top - (row_index + 1) * row_height
-        cells = (
-            scene["label"],
-            "PASS" if scene["metric_valid"] else "FAIL",
-            "PASS" if scene["volume_pass_preview"] else "FAIL",
-            "PASS" if scene["shape_pass"] else "FAIL",
-            f"{scene['occupancy_iou']:.4f}",
-            f"{scene['dimension_error_pct']:.2f}%",
-        )
-        for col_index, value in enumerate(cells):
-            x0, x1 = col_edges[col_index], col_edges[col_index + 1]
-            is_status = col_index in (1, 2, 3)
-            passed = value == "PASS"
-            fill = PANEL
-            color = WHITE
-            if is_status:
-                fill = "#1B403E" if passed else "#422B22"
-                color = TEAL if passed else COPPER
-            ax.add_patch(
-                Rectangle(
-                    (x0, y0),
-                    x1 - x0,
-                    row_height,
-                    facecolor=fill,
-                    edgecolor=RULE,
-                    linewidth=0.8,
-                )
-            )
-            ax.text(
-                (x0 + x1) / 2,
-                y0 + row_height / 2,
-                value,
-                ha="center",
-                va="center",
-                color=color,
-                fontsize=9.6 if col_index != 0 else 10.1,
-                fontweight="bold",
-            )
-    fig.text(
-        0.06,
-        0.94,
-        "V9 METRICS MATRIX",
-        color=WHITE,
-        fontsize=14.5,
-        fontweight="bold",
-        ha="left",
-        va="top",
-    )
-    ax.text(
-        0.96,
-        1.01,
-        "4 SCENES / 1 SHAPE PASS",
-        transform=ax.transAxes,
-        ha="right",
-        va="bottom",
-        color=COPPER,
-        fontsize=10.2,
-        fontweight="bold",
-    )
-    fig.subplots_adjust(left=0.04, right=0.96, top=0.82, bottom=0.05)
-    return save_figure(fig, "v9-metrics-matrix.png")
-
-
 def figure_metadata(path: Path) -> dict:
     from PIL import Image
 
@@ -783,19 +581,6 @@ def build_data() -> dict:
     scenes = parse_benchmark_scenes(benchmark_text)
     accepted = parse_accepted_scene(readme_text)
     thresholds = parse_thresholds(benchmark_text, acceptance_text)
-    counts = {
-        "attempted": len(scenes),
-        "metric_valid": sum(scene["metric_valid"] for scene in scenes),
-        "volume_pass_preview": sum(
-            scene["volume_pass_preview"] for scene in scenes
-        ),
-        "shape_pass": sum(scene["shape_pass"] for scene in scenes),
-    }
-    formal_status = (
-        "not passed"
-        if "not an acceptance pass" in acceptance_text
-        else "passed"
-    )
     return {
         "schema_version": 1,
         "sources": {
@@ -804,12 +589,10 @@ def build_data() -> dict:
                 "table": "Results",
                 "sha256": sha256(BENCHMARK),
                 "metrics": [
-                    "metric_valid",
                     "volume_pass_preview",
                     "shape_pass",
                     "volume_error_pct",
                     "occupancy_iou",
-                    "dimension_error_pct",
                 ],
             },
             "accepted_scene": {
@@ -836,8 +619,6 @@ def build_data() -> dict:
         },
         "thresholds": thresholds,
         "accepted": accepted,
-        "gate_counts": counts,
-        "formal_gate_status": formal_status,
         "scenes": scenes,
     }
 
@@ -864,22 +645,9 @@ def main() -> int:
             render_volume_shape_tradeoff(data["scenes"], data["thresholds"]),
         ),
         (
-            "gate_funnel",
-            "Attempted, metric-valid, volume-preview-pass, and shape-pass counts.",
-            render_gate_funnel(
-                data["gate_counts"],
-                data["formal_gate_status"],
-            ),
-        ),
-        (
             "accepted_scene_gates",
             "Accepted single-scene volume, occupancy, and dimension gates.",
             render_accepted_gates(data["accepted"], data["thresholds"]),
-        ),
-        (
-            "metrics_matrix",
-            "Large-label matrix of v9 pass states and shape metrics.",
-            render_metrics_matrix(data["scenes"]),
         ),
     ]
     manifest = {
@@ -891,8 +659,6 @@ def main() -> int:
         },
         "sources": data["sources"],
         "thresholds": data["thresholds"],
-        "gate_counts": data["gate_counts"],
-        "formal_gate_status": data["formal_gate_status"],
         "figures": [
             {
                 "id": figure_id,

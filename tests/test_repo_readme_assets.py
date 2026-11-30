@@ -51,9 +51,7 @@ def test_readme_uses_current_demo_assets_and_keeps_links_valid() -> None:
         "assets/readme/audit-geometry.jpg",
         "assets/readme/figures/v9-volume-error.png",
         "assets/readme/figures/v9-volume-shape.png",
-        "assets/readme/figures/v9-gate-funnel.png",
         "assets/readme/figures/accepted-scene-gates.png",
-        "assets/readme/figures/v9-metrics-matrix.png",
     }
     assert all(asset in text for asset in expected)
     assert "assets/readme/hero.svg" not in text
@@ -121,8 +119,6 @@ def test_readme_render_assets_are_documented_in_attribution() -> None:
         "figures/accepted-scene-gates.png",
         "figures/v9-volume-error.png",
         "figures/v9-volume-shape.png",
-        "figures/v9-gate-funnel.png",
-        "figures/v9-metrics-matrix.png",
     ):
         assert f"assets/readme/{name}" in attribution
 
