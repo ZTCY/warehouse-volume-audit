@@ -1,193 +1,214 @@
-# MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization
+# MASt3R Reconstruction with DINO/SAM and Gated Volume Estimation
 
 <p align="center">
-  <img src="assets/demo_tsdf_volume.png" alt="Demo" width="600"/>
+  <img src="assets/demo_tsdf_volume.png" alt="Reconstruction and volume demo" width="600"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZTCY/MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization/stargazers"><img src="https://img.shields.io/github/stars/ZTCY/MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization?style=social" alt="Stars"></a>
   <img src="https://img.shields.io/badge/Python-3.11+-blue.svg" alt="Python">
   <img src="https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-orange.svg" alt="License">
-  <img src="https://img.shields.io/badge/GPU-CUDA%2012.1+-green.svg" alt="CUDA">
-  <a href="https://github.com/naver/MASt3R"><img src="https://img.shields.io/badge/Based%20on-MASt3R-blueviolet.svg" alt="Based on MASt3R"></a>
+  <img src="https://img.shields.io/badge/GPU-CUDA%2012.8-green.svg" alt="CUDA">
+  <a href="https://github.com/naver/mast3r"><img src="https://img.shields.io/badge/Based%20on-MASt3R-blueviolet.svg" alt="Based on MASt3R"></a>
 </p>
 
----
+## Position and scope
 
-## 📖 Overview
+This repository is a research and demonstration system for controlled,
+solid-box reconstruction. It is not a commercial product and is not an
+arbitrary-scene end-to-end perception system. The accepted capture family uses
+about eight close-up views with a roughly 90-degree arc, at least 60% adjacent
+overlap, and a visible metric-scale reference.
 
-This project is a fork of [MASt3R](https://github.com/naver/mast3r) that adds **DINO-based background filtering**, **point cloud denoising (RANSAC + SOR)**, and **voxelization-based volume estimation** to the 3D reconstruction pipeline.
+The pipeline combines:
 
-Built on top of [DUSt3R](https://github.com/naver/dust3r), it enables fast, learning-based 3D reconstruction from unconstrained image sets, with semantic-aware background removal, geometry denoising, and volume calculation capabilities.
+- Grounding DINO boxes and SAM masks;
+- non-GT cross-view target association;
+- MASt3R multi-view reconstruction;
+- camera and reconstructed-ArUco fail-closed gates;
+- a deterministic elevation-map baseline in the interactive demo; and
+- project-level aggregate component robust-box, TSDF, mesh, and occupancy
+  evaluation.
 
-### ✨ Key Features
+Ground truth is evaluation-only. It is never used to choose a detector
+candidate or to generate a predicted volume.
 
-| Feature | Description |
-|---------|-------------|
-| 🔍 **3D Reconstruction** | Fast feed-forward 3D scene reconstruction from multi-view images using MASt3R |
-| 🎯 **DINO Background Filtering** | Semantic-aware background removal using Grounding DINO + SAM |
-| 🧹 **Point Cloud Denoising** | RANSAC ground plane removal + SOR (Statistical Outlier Removal) for clean geometry |
-| 📦 **Volume Estimation** | Voxelization-based volume calculation from reconstructed 3D scenes |
-| 🖥️ **Interactive Gradio Demo** | Web UI for easy experimentation |
+### Repository boundary
 
----
+This Git repository contains the learned reconstruction front-end, target
+association, deterministic floor/elevation baseline, and public contract tests.
+The versioned warehouse adapter, reconstructed-ArUco implementation,
+aggregate robust-box/mesh/occupancy candidates, evaluator, and visual-log
+generator currently live in the parent `3D_Perception_Volume_Estimation`
+project workspace. The sections below describe the complete measured system and
+identify those external components rather than implying that every benchmark
+module is vendored here.
 
-## 📸 Demo Screenshots
+## Data flow
 
-<table>
-  <tr>
-    <td align="center"><strong>DINO + SAM 2D Mask</strong></td>
-    <td align="center"><strong>3D Sparse Point Cloud</strong></td>
-    <td align="center"><strong>TSDF Voxelization (Volume)</strong></td>
-  </tr>
-  <tr>
-    <td><img src="assets/demo_dino_mask.png" width="250"/></td>
-    <td><img src="assets/demo_3d_pointcloud.png" width="250"/></td>
-    <td><img src="assets/demo_tsdf_volume.png" width="250"/></td>
-  </tr>
-</table>
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Python 3.11+
-- CUDA 12.1+ (for GPU acceleration)
-- Conda (recommended)
-
-### Installation
-
-```bash
-# 1. Clone this repository
-git clone https://github.com/ZTCY/MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization.git
-cd MASt3R-Reconstruction-with-DINO-Background-Filter-and-Voxelization
-
-# 2. Create and activate conda environment
-conda create -n novasense python=3.11
-conda activate novasense
-
-# 3. Install PyTorch (with CUDA support)
-conda install pytorch torchvision pytorch-cuda=12.1 -c pytorch -c nvidia
-
-# 4. Install requirements
-pip install -r requirements.txt
-pip install -r dust3r/requirements.txt
+```text
+original RGB views
+  -> Grounding DINO candidates on original-resolution coordinates
+  -> SAM masks
+  -> cross-view target trajectory / aggregate target group
+  -> MASt3R sparse global alignment and dense pointmaps
+  -> RGB/cloud/mask dimensional contract validation
+  -> camera gate
+  -> reconstructed-ArUco nine-witness scale gate
+  -> geometry candidate
+       elevation-map baseline (interactive demo)
+       aggregate robust box / TSDF / occupancy (benchmark harness)
+  -> metric volume only when camera and scale gates pass
 ```
 
-<details>
-<summary><strong>Optional: Install ASMK for retrieval-based matching</strong></summary>
+The detector image size must be the original RGB size. Passing MASt3R's resized
+preprocessing dimensions into the tracker is a known coordinate-bug failure
+mode and is retained as a negative example in the project benchmark history.
 
-```bash
-pip install cython
-git clone https://github.com/jenicek/asmk
-cd asmk/cython/
-cythonize *.pyx
-cd ..
-pip install .
-cd ..
-```
-</details>
+## Reconstructed ArUco scale
 
-<details>
-<summary><strong>Optional: Compile CUDA kernels for RoPE (faster runtime)</strong></summary>
+The scale estimator:
 
-```bash
-cd dust3r/croco/models/curope/
-python setup.py build_ext --inplace
-cd ../../../../..
-```
-</details>
+1. detects markers in the original RGB frames;
+2. maps original-image corners through the actual crop/resize transform;
+3. samples reconstructed 3D marker corners from the pointmap;
+4. computes a median scale from nine witnesses; and
+5. rejects the scale when IDs, support, displacement, or residual checks fail.
 
----
+If the scale is invalid, `volume_m3` is `null`/invalid. The pipeline must not
+fall back to MASt3R system units, a GT dimension, a GT volume, or an alignment
+scale.
 
-## 📂 Checkpoints
+## Cross-view target association
 
-Download model checkpoints to the `checkpoints/` directory:
+`mast3r/cross_view_target.py` replaces independent largest-bbox selection with
+a non-GT trajectory model:
 
-### MASt3R Model (Required)
+- the anchor candidate combines normalized bbox area with a controlled-capture
+  lower-center prior;
+- adjacent views are linked by center movement, area ratio, and aspect ratio;
+- nearby candidates can be represented as one aggregate pallet target; and
+- a lost track produces an empty mask rather than silently reverting to
+  background geometry.
 
-```bash
-mkdir -p checkpoints/
-wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth -P checkpoints/
-```
+No GT mask or GT instance identity is read by this module.
 
-### Retrieval Model (Optional, for retrieval-based pairing)
+## Synthetic cross-scene v9 evidence
 
-```bash
-wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric_retrieval_trainingfree.pth -P checkpoints/
-wget https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric_retrieval_codebook.pkl -P checkpoints/
-```
+The fixed protocol used the same detector prompt, all eight views, camera and
+ArUco gates, footprint clustering values, and robust-box trims for every scene.
+All attempted scenes remain in the denominator.
 
----
+| Scene | Metric valid | Volume <= 15% | Shape pass | Volume error | Occupancy IoU | Dimension error | F-score |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `long_aspect_box` | yes | yes | yes | 9.30% | 0.8335 | 6.26% | 0.8837 |
+| `rotated_tilted_box` | yes | no | no | 19.12% | 0.6565 | 14.88% | 0.4653 |
+| `stacked_boxes` | yes | yes | no | 12.25% | 0.6723 | 6.35% | 0.5648 |
+| `two_box_assembly` | yes | yes | no | 7.59% | 0.5988 | 19.65% | 0.4730 |
 
-## 💻 Usage
+Aggregate facts:
 
-### Interactive Demo (Recommended)
+- attempted scenes: 4;
+- metric-valid after camera and non-oracle scale gates: 4;
+- 15% volume-preview passes: 3;
+- provisional shape passes: 1;
+- volume-error median: 10.77%;
+- volume-error p90: 19.12%.
 
-Run the Gradio web demo with DINO background filtering:
+`metric-valid` only means that camera registration and metric scale passed. It
+does not mean the volume or shape acceptance criteria passed.
 
-```bash
-python mast3r/demo_dino.py --model checkpoints/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
-```
+The formal demo acceptance remains the 10% median volume gate, 20% p90 gate,
+occupancy IoU >= 0.75, and dimension error <= 10%. The v9 aggregate does not
+pass: median volume error is 10.77%, occupancy IoU is 0.665 median, and only
+one of four scenes passes the provisional shape criteria. The 15% target is an
+interim engineering milestone, not a replacement for the formal gate.
 
-#### Options
+These are synthetic controlled scenes. They do not establish real-world
+generalization.
 
-| Flag | Description |
-|------|-------------|
-| `--model <path>` | Path to MASt3R model checkpoint |
-| `--retrieval_model <path>` | Enable retrieval-based pairing (requires ASMK) |
-| `--server_name 0.0.0.0` | Make accessible on local network |
-| `--server_port 7860` | Change port (default: 7860) |
-| `--device cuda` | Use GPU (default) or `cpu` |
-| `--share` | Create a public Gradio share link |
+The full results, failed paths, and reproduction commands live in the parent
+project workspace:
 
-After launching, open `http://localhost:7860` in your browser.
+- `reports/parallel/evaluation_scale/WAREHOUSE_AGGREGATE_TARGET_REPORT.md`
+- `docs/ENGINEERING_ITERATION_LOG.md`
+- `artifacts/learned_runs/2026-11-30-warehouse-cross-scene-v9/`
 
-### Demo Workflow
+Large runs and datasets are intentionally not stored in this Git repository.
 
-1. Upload multiple images of a scene
-2. Adjust reconstruction settings (optional)
-3. Click **"Run Reconstruction"**
-4. Once reconstruction completes, adjust visualization settings
-5. (Optional) Click **"Calculate Volume (Elevation Map)"** to compute and visualize volume
+## Installation
 
----
+Python 3.11 is the verified interpreter. The measured learned environment uses
+PyTorch 2.7.1 with CUDA 12.8 on an NVIDIA RTX 4070 12 GB. `nvcc` is not
+required because MASt3R can use its PyTorch RoPE fallback.
 
-## 📁 Project Structure
-
-```
-NovaSense_3DC/
-├── mast3r/              # MASt3R model, demo, volume estimator
-│   ├── demo_dino.py     # Main Gradio demo with DINO filtering
-│   ├── volume_estimator.py  # Volume estimation (remove_floor_ransac)
-│   └── model.py         # AsymmetricMASt3R model
-├── dust3r/             # DUSt3R submodule (3D reconstruction core)
-├── checkpoints/         # Model weights (gitignored)
-├── assets/              # Demo screenshots
-├── requirements.txt     # Python dependencies
-├── LICENSE             # License file
-└── README.md           # This file
+```powershell
+uv venv --python 3.11 .venv
+uv pip install --python .venv\Scripts\python.exe `
+  --index-url https://download.pytorch.org/whl/cu128 `
+  torch==2.7.1 torchvision==0.22.1
+uv pip install --python .venv\Scripts\python.exe `
+  -r requirements.txt `
+  -r dust3r\requirements.txt
 ```
 
----
+SAM is pinned to the verified upstream commit in `requirements.txt`. The
+official model checkpoints are intentionally ignored by Git:
 
-## 📄 License
+```powershell
+New-Item -ItemType Directory -Force checkpoints
+curl.exe -L `
+  https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth `
+  -o checkpoints\MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth
+```
 
-This project is a modified version of [MASt3R](https://github.com/naver/mast3r) by Naver Corporation.
+Grounding DINO and SAM download their model assets on first use. Review model
+source and license terms before redistributing any cache or checkpoint.
 
-- **Original MASt3R code**: Licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (non-commercial use only)
-- **NovaSense 3DC modifications**: Also released under CC BY-NC-SA 4.0, compatible with the original license
+## Usage
 
-See [LICENSE](LICENSE) for the full license text.
+The Gradio demo exposes the learned reconstruction and elevation baseline:
 
----
+```powershell
+python mast3r\demo_dino.py `
+  --model checkpoints\MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth `
+  --device cuda
+```
 
-## 🙏 Acknowledgments
+The demo reports elevation volume in system units and explicitly labels metric
+scale as uncalibrated. A metric value must come through the ArUco-gated
+benchmark path; it is not fabricated by the interactive elevation button.
 
-This project is built on top of [MASt3R](https://github.com/naver/mast3r) and [DUSt3R](https://github.com/naver/dust3r) by Naver Corporation. We thank the original authors for their excellent work.
+Run the lightweight public contract tests:
 
-<p align="center">
-  <i>If you use this work, please consider citing the original MASt3R and DUSt3R papers.</i>
-</p>
+```powershell
+python -m pytest tests -q
+python -m py_compile `
+  mast3r\demo_dino.py `
+  mast3r\volume_estimator.py `
+  mast3r\cross_view_target.py `
+  mast3r\geometry_contract.py `
+  mast3r\cloud_opt\sparse_ga.py
+```
+
+## Demo package availability
+
+The accepted project-level demo UI/package was validated locally, but its
+packaged scene contains private third-party appearance assets whose
+redistribution rights are not granted. It is therefore intentionally absent
+from this public repository. Code changes must not add those assets, generated
+runs, masks, videos, meshes, point clouds, checkpoints, virtual environments,
+or caches.
+
+See `docs/DEMO_ACCEPTANCE.md`, `docs/ARCHITECTURE.md`, and
+`docs/BENCHMARK_V9.md` for the contract, implementation boundaries, and honest
+result interpretation.
+
+## License and attribution
+
+This project is a modified version of [MASt3R](https://github.com/naver/mast3r)
+and [DUSt3R](https://github.com/naver/dust3r) by NAVER Corporation. The
+upstream source and dependent model terms include non-commercial restrictions.
+The repository remains under CC BY-NC-SA 4.0; it is not relicensed.
+
+See [LICENSE](LICENSE), [NOTICE](NOTICE), and [CHECKPOINTS_NOTICE](CHECKPOINTS_NOTICE)
+for the full attribution and model/dataset notice set.
