@@ -1,0 +1,78 @@
+# Third-Party Visual Asset Attributions
+
+Reviewed 2026-12-01. This file documents the render-derived UI screenshots in
+`assets/demo/` and the CC BY 4.0 appearance assets visible in them. It does not
+grant rights to the raw Unreal assets or imply endorsement by any contributor.
+
+## Attribution for the active scene
+
+The selected volume-audit capture uses these four works:
+
+1. **Set of Cardboard Boxes** — NotAnotherApocalypticCo
+   - Source: [Fab listing](https://www.fab.com/listings/79b8d23b-f944-406c-b6fa-1f92688919c2)
+   - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+   - Use: cardboard-box appearance.
+
+2. **Warehouse Shelving Unit** — Jimbogies
+   - Source: [Fab listing](https://www.fab.com/listings/d07fb3b8-6530-40f5-8f94-d33d2def2564)
+   - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+   - Use: warehouse background dressing.
+
+3. **Pallet wooden 02v1** — Simple Assets Store
+   - Source: [Fab listing](https://www.fab.com/listings/ef5b7d13-bec4-4400-9990-06b72782c495)
+   - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+   - Use: pallet appearance.
+
+4. **Abandoned Room Interior** — Jimbogies
+   - Source: [Fab listing](https://www.fab.com/listings/f64db0d5-d098-412b-9a93-92114d915af2)
+   - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+   - Use: floor and wall appearance.
+
+The Unreal source scene was assembled and rendered, and the acceptance UI
+captured the resulting image. Changes include scene assembly, rendering,
+UI presentation, screenshot capture, JPEG conversion, cropping, and resize.
+The project does not redistribute the raw `.uasset`, texture, or source-package
+files.
+
+The Fab listing for **Set of Cardboard Boxes** carries a CC BY label while the
+seller text contains a raw-redistribution restriction. The upstream asset audit
+therefore treats raw package redistribution as unverified. This repository uses
+only render-derived screenshots and does not publish the raw asset package.
+
+## Screenshot provenance
+
+- `assets/demo/overview.jpg`
+  - Original: `demo/acceptance/screenshots/iab-01-overview-1280x720.jpg`
+  - Modification: copied as the accepted browser capture.
+- `assets/demo/geometry.jpg`
+  - Original: `demo/acceptance/screenshots/iab-07-viewer-aruco-1280x720.jpg`
+  - Modification: copied as the accepted browser capture.
+- `assets/demo/metrics.jpg`
+  - Original: `demo/ui/screenshots/warehouse-volume-audit-full.png`
+  - Modification: cropped to the machine-generated shape-metrics section and
+    JPEG-encoded.
+
+The screenshots show machine-generated metrics for one synthetic cuboid. They
+are not a population-level benchmark or evidence of real-world generalization.
+
+## Audit evidence
+
+The active-scene package/license audit is maintained in the simulator project:
+
+- `warehouse-sim-benchmark/docs/ASSET_LICENSES.md`
+- `warehouse-sim-benchmark/THIRD_PARTY_NOTICES.md`
+
+The audit decides that public render/social-preview use is allowed with
+attribution for the four active CC BY works above. It explicitly excludes
+unverified Standard-license Megascans and Cardboard Package Box assets from the
+selected public render.
+
+## Trademarks and disclaimer
+
+Rendered with Unreal® Engine. Unreal® is a trademark or registered trademark of
+Epic Games, Inc. in the United States of America and elsewhere.
+
+Unreal® Engine, Copyright 1998–2026, Epic Games, Inc. All rights reserved.
+
+No creator, licensor, Epic Games, or other contributor endorses this benchmark
+or its results.
