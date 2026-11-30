@@ -1,0 +1,155 @@
+{
+  "data_snapshot": {
+    "path": "assets/readme/figures/v9_metrics.json",
+    "sha256": "04e54cfd980988da8468b524244fde4f1b42b75370480a619ed2af96a4e52d28"
+  },
+  "figures": [
+    {
+      "bytes": 71925,
+      "data_source": {
+        "metrics": [
+          "scenes[].label",
+          "scenes[].volume_error_pct",
+          "scenes[].volume_pass_preview",
+          "thresholds.preview_volume_max_pct"
+        ],
+        "path": "assets/readme/figures/v9_metrics.json"
+      },
+      "description": "Per-scene volume error against the 15% preview threshold.",
+      "height": 900,
+      "id": "volume_error",
+      "path": "assets/readme/figures/v9-volume-error.png",
+      "sha256": "2f268f51b632952603002d65c6eb3ca8073a9e2028f024df7b4ec4e747709a08",
+      "width": 1600
+    },
+    {
+      "bytes": 87308,
+      "data_source": {
+        "metrics": [
+          "scenes[].volume_error_pct",
+          "scenes[].occupancy_iou",
+          "scenes[].shape_pass",
+          "thresholds.preview_volume_max_pct",
+          "thresholds.shape_occupancy_min"
+        ],
+        "path": "assets/readme/figures/v9_metrics.json"
+      },
+      "description": "Scene-level volume error and occupancy IoU against preview thresholds.",
+      "height": 900,
+      "id": "volume_shape_tradeoff",
+      "path": "assets/readme/figures/v9-volume-shape.png",
+      "sha256": "be22127df7cd8c3dcbacac3d9a2f4eac59b9c3b2fd6390039e0c11cee29e040e",
+      "width": 1600
+    },
+    {
+      "bytes": 42460,
+      "data_source": {
+        "metrics": [
+          "gate_counts.attempted",
+          "gate_counts.metric_valid",
+          "gate_counts.volume_pass_preview",
+          "gate_counts.shape_pass",
+          "formal_gate_status"
+        ],
+        "path": "assets/readme/figures/v9_metrics.json"
+      },
+      "description": "Attempted, metric-valid, volume-preview-pass, and shape-pass counts.",
+      "height": 900,
+      "id": "gate_funnel",
+      "path": "assets/readme/figures/v9-gate-funnel.png",
+      "sha256": "4526ffde65bbaf20f6e16057907bd3ab2b2e5f16532be4a5763a413d76eb568f",
+      "width": 1600
+    },
+    {
+      "bytes": 84256,
+      "data_source": {
+        "metrics": [
+          "accepted.volume_error_pct",
+          "accepted.occupancy_iou",
+          "accepted.dimension_error_pct",
+          "thresholds.formal_volume_max_pct",
+          "thresholds.shape_occupancy_min",
+          "thresholds.shape_dimension_max_pct"
+        ],
+        "path": "assets/readme/figures/v9_metrics.json"
+      },
+      "description": "Accepted single-scene volume, occupancy, and dimension gates.",
+      "height": 900,
+      "id": "accepted_scene_gates",
+      "path": "assets/readme/figures/accepted-scene-gates.png",
+      "sha256": "84c4da4e0e6b1b7a42bee59c4c9a77c2623d3659c94ecf34def8ea9b2eb63d85",
+      "width": 1600
+    },
+    {
+      "bytes": 88162,
+      "data_source": {
+        "metrics": [
+          "scenes[].label",
+          "scenes[].metric_valid",
+          "scenes[].volume_pass_preview",
+          "scenes[].shape_pass",
+          "scenes[].occupancy_iou",
+          "scenes[].dimension_error_pct"
+        ],
+        "path": "assets/readme/figures/v9_metrics.json"
+      },
+      "description": "Large-label matrix of v9 pass states and shape metrics.",
+      "height": 900,
+      "id": "metrics_matrix",
+      "path": "assets/readme/figures/v9-metrics-matrix.png",
+      "sha256": "becaf19e7db5560a6b719c550a4e931d857ec71c24f890aedc07f549d685550c",
+      "width": 1600
+    }
+  ],
+  "formal_gate_status": "not passed",
+  "gate_counts": {
+    "attempted": 4,
+    "metric_valid": 4,
+    "shape_pass": 1,
+    "volume_pass_preview": 3
+  },
+  "generator": "tools/render_experiment_figures.py",
+  "schema_version": 1,
+  "sources": {
+    "accepted_scene": {
+      "metrics": [
+        "volume_error_pct",
+        "occupancy_iou",
+        "dimension_error_pct"
+      ],
+      "path": "README.md",
+      "sha256": "6d245e86a9a5dbcff96812544edc99558b4eb6aa280643beb69c6b32f347edbd",
+      "table": "Accepted evidence / Readout"
+    },
+    "cross_scene_results": {
+      "metrics": [
+        "metric_valid",
+        "volume_pass_preview",
+        "shape_pass",
+        "volume_error_pct",
+        "occupancy_iou",
+        "dimension_error_pct"
+      ],
+      "path": "docs/BENCHMARK_V9.md",
+      "sha256": "fb53f9443dbc9a863b90d88b6b09c61ea804d9fa3b39b9e707dee6c7c6591350",
+      "table": "Results"
+    },
+    "formal_thresholds": {
+      "metrics": [
+        "preview_volume_max_pct",
+        "formal_volume_max_pct",
+        "shape_occupancy_min",
+        "shape_dimension_max_pct"
+      ],
+      "path": "docs/DEMO_ACCEPTANCE.md",
+      "section": "Definition of done and Current status",
+      "sha256": "8e1851577590dc11b929263271c2aa0c0b8440aeb3854dc015fef37403160804"
+    }
+  },
+  "thresholds": {
+    "formal_volume_max_pct": 10.0,
+    "preview_volume_max_pct": 15.0,
+    "shape_dimension_max_pct": 10.0,
+    "shape_occupancy_min": 0.75
+  }
+}

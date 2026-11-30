@@ -56,6 +56,17 @@ evaluation-only reference.
 | Dimension error | **3.53%** |
 | Reconstructed ArUco scale | **0.901776 units/m** |
 
+<p align="center">
+  <a href="assets/readme/figures/accepted-scene-gates.png">
+    <img src="assets/readme/figures/accepted-scene-gates.png"
+         alt="Accepted volume error, occupancy IoU, and dimension error compared with formal thresholds"
+         width="100%">
+  </a>
+</p>
+
+The three accepted-scene gates pass. F-score is intentionally omitted because
+it is a reported surface metric, not an acceptance gate.
+
 This is a **Controlled synthetic single-cuboid demo**, not a general warehouse perception system. The result **does not establish cross-scene or real-world accuracy**.
 
 <sub><code>AUDIT / 02 · MECHANISM</code></sub>
@@ -89,6 +100,17 @@ These are clean synthetic layout previews, not learned benchmark results.
 |---|---|---|
 | [![Unreal render of a brick-grid pallet load](assets/readme/warehouse-brick-grid-grid.jpg)](assets/readme/warehouse-brick-grid-grid.jpg) | [![Unreal render of a tall stacked pallet load](assets/readme/warehouse-tall-stack.jpg)](assets/readme/warehouse-tall-stack.jpg) | [![Unreal render of a long-aspect pallet load](assets/readme/warehouse-long-aspect.jpg)](assets/readme/warehouse-long-aspect.jpg) |
 | Repeated box grid | Vertical extent | Horizontal extent |
+
+<p align="center">
+  <a href="assets/readme/figures/v9-gate-funnel.png">
+    <img src="assets/readme/figures/v9-gate-funnel.png"
+         alt="V9 gate funnel: four attempted, four metric-valid, three volume-preview-pass, and one shape-pass scene"
+         width="100%">
+  </a>
+</p>
+
+The funnel keeps the full four-scene denominator and marks the formal gate as
+not passed.
 
 <sub><code>AUDIT / 03 · QUICKSTART</code></sub>
 
@@ -140,6 +162,31 @@ python -m pytest tests -q
 All four attempted scenes remain in the denominator. The detector prompt, view
 count, gates, clustering values, and robust-box trims are fixed across the suite.
 
+<p align="center">
+  <a href="assets/readme/figures/v9-volume-error.png">
+    <img src="assets/readme/figures/v9-volume-error.png"
+         alt="Horizontal bar chart of volume error for four v9 scenes against the 15 percent preview threshold"
+         width="100%">
+  </a>
+</p>
+
+<p align="center">
+  <a href="assets/readme/figures/v9-volume-shape.png">
+    <img src="assets/readme/figures/v9-volume-shape.png"
+         alt="Scatter plot showing volume error against occupancy IoU for four v9 scenes"
+         width="100%">
+  </a>
+</p>
+
+The first chart isolates scalar-volume success. The second makes the limiting
+trade-off visible: three scenes pass the 15% preview volume threshold, but only
+one also passes the provisional shape gate.
+
+Figure values are parsed from the repository Markdown and recorded in the
+[data snapshot](assets/readme/figures/v9_metrics.json) and
+[figure manifest](assets/readme/figures/manifest.json). The table below remains
+the accessible, copyable source layer.
+
 | Scene | Metric valid | Volume ≤15% | Shape pass | Volume error | Occupancy IoU |
 |---|---:|---:|---:|---:|---:|
 | Long-aspect box | yes | yes | yes | **9.30%** | **0.8335** |
@@ -150,6 +197,14 @@ count, gates, clustering values, and robust-box trims are fixed across the suite
 **v9 status:** **4/4 metric-valid**, **3/4 volume passes** at the 15% preview
 threshold, and **1/4 shape passes**. Median volume error is **10.77%**, p90 is
 **19.12%**, and median occupancy IoU is **0.6644**. The formal gate has not passed because shape fidelity remains limiting.
+
+<p align="center">
+  <a href="assets/readme/figures/v9-metrics-matrix.png">
+    <img src="assets/readme/figures/v9-metrics-matrix.png"
+         alt="Large-label matrix of v9 pass states, occupancy IoU, and dimension error"
+         width="100%">
+  </a>
+</p>
 
 <table>
   <tr>

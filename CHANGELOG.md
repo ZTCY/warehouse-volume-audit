@@ -10,6 +10,8 @@
 - Rebuilt the README around an evidence-first Audit Instrument presentation
   with a real-render hero, clean capture imagery, and large-label visual
   evidence.
+- Added reproducible v9 volume, shape trade-off, gate-funnel, accepted-gate,
+  and metrics-matrix figures generated from the Markdown result sources.
 - Added public contract tests, CI, repository templates, and a documented
   engineering roadmap.
 
