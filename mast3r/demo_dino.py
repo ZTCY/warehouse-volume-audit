@@ -30,6 +30,12 @@ except ImportError:
 
 from mast3r.cloud_opt.sparse_ga import sparse_global_alignment
 from mast3r.cloud_opt.tsdf_optimizer import TSDFPostProcess
+from mast3r.geometry_contract import (
+    closed_grid_cell_count,
+    normalize_dense_points,
+    validate_dense_scene_contract,
+)
+from mast3r.cross_view_target import associate_cross_view_target
 from mast3r.image_pairs import make_pairs
 try:
     from mast3r.retrieval.processor import Retriever
@@ -57,6 +63,9 @@ class SparseGAState:
         self.pointcloud_bbox = pointcloud_bbox
         self.bboxes = bboxes                  # Bounding box for each view, compatible with older versions
         self.detections = detections          # Detection results for each view, containing mask and bbox {'mask': (H,W) bool, 'bbox': tuple}
+        self.volume_report = None             # Last elevation estimate and validity flags
+        self.capture = {}                     # Headless benchmark/debug capture of exported geometry
+        self.segmentation_mode = None         # "sam" or "rect"
 
     def __del__(self):
         # Clean up temporary files when object is garbage collected
@@ -91,7 +100,10 @@ GROUNDING_DINO_TEXT_THRESHOLD = 0.25
 # SAM Model Configuration
 SAM_MODEL_TYPE = 'vit_l'  # ViT-L: Best balance of quality and speed
 SAM_CHECKPOINT_URL = 'https://dl.fbaipublicfiles.com/segment_anything/sam_vit_l_0b3195.pth'
-SAM_CHECKPOINT_DIR = os.path.expanduser('~/.cache/segment_anything')
+SAM_CHECKPOINT_DIR = os.environ.get(
+    'MAST3R_SAM_CACHE',
+    os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'checkpoints')),
+)
 os.makedirs(SAM_CHECKPOINT_DIR, exist_ok=True)
 SAM_CHECKPOINT_PATH = os.path.join(SAM_CHECKPOINT_DIR, 'sam_vit_l_0b3195.pth')
 
@@ -127,11 +139,16 @@ def _get_all_detections(image1_path, processor, grounding_model, sam_predictor=N
 
     # === Step 1: Grounding DINO base → bbox ===
     inputs = processor(images=image, text=GROUNDING_DINO_TEXT_PROMPT, return_tensors='pt')
+    model_device = next(grounding_model.parameters()).device
+    inputs = {
+        key: value.to(model_device) if torch.is_tensor(value) else value
+        for key, value in inputs.items()
+    }
     with torch.no_grad():
         outputs = grounding_model(**inputs)
 
     results = processor.post_process_grounded_object_detection(
-        outputs, inputs.input_ids, threshold=GROUNDING_DINO_BOX_THRESHOLD,
+        outputs, inputs['input_ids'], threshold=GROUNDING_DINO_BOX_THRESHOLD,
         text_threshold=GROUNDING_DINO_TEXT_THRESHOLD, target_sizes=[(img_h, img_w)],
     )
 
@@ -218,29 +235,50 @@ def _crop_mask_to_bbox(mask, bbox):
     cropped_mask[y_min:y_max, x_min:x_max] = mask[y_min:y_max, x_min:x_max]
     return cropped_mask
 
+
 def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world, cam_size=0.05,
                                  cam_color=None, as_pointcloud=False,
-                                 transparent_cams=False, silent=False, visualize_volume=False):
-    assert len(pts3d) == len(mask) <= len(imgs) <= len(cams2world) == len(focals)
+                                 transparent_cams=False, silent=False, visualize_volume=False,
+                                 volume_report=None, capture=None, principal_points=None,
+                                 dense_depthmaps=None, scene_intrinsics=None):
     pts3d = to_numpy(pts3d)
     imgs = to_numpy(imgs)
     focals = to_numpy(focals)
     cams2world = to_numpy(cams2world)
+    mask = to_numpy(mask)
+    principal_points = to_numpy(principal_points) if principal_points is not None else None
+    if len(cams2world) != len(imgs) or len(focals) != len(imgs):
+        raise ValueError(
+            f'camera contract mismatch: imgs={len(imgs)}, poses={len(cams2world)}, focals={len(focals)}'
+        )
+    if principal_points is not None and len(principal_points) != len(imgs):
+        raise ValueError(
+            f'camera contract mismatch: imgs={len(imgs)}, principal_points={len(principal_points)}'
+        )
+    validate_dense_scene_contract(imgs, pts3d, mask)
 
     scene = trimesh.Scene()
+    capture_points = None
+    capture_colors = None
 
     # Full pointcloud
     if as_pointcloud:
-        pts = np.concatenate([p[m.ravel()] for p, m in zip(pts3d, mask)]).reshape(-1, 3)
+        pts = np.concatenate([
+            p.reshape(-1, 3)[m.ravel()] for p, m in zip(pts3d, mask)
+        ]).reshape(-1, 3)
         col = np.concatenate([p[m] for p, m in zip(imgs, mask)]).reshape(-1, 3)
         valid_msk = np.isfinite(pts.sum(axis=1))
+        pts = pts[valid_msk]
+        col = col[valid_msk]
+        if len(pts) == 0:
+            raise ValueError('Reconstruction produced no finite foreground points')
         
         if has_open3d:
             try:
                 # Create Open3D PointCloud
                 pcd = o3d.geometry.PointCloud()
-                pcd.points = o3d.utility.Vector3dVector(pts[valid_msk])
-                col_valid = col[valid_msk]
+                pcd.points = o3d.utility.Vector3dVector(pts)
+                col_valid = col
                 pcd.colors = o3d.utility.Vector3dVector(col_valid / 255.0 if col_valid.max() > 1.0 else col_valid)
                 
                 # Perform DBSCAN: eps set to 0.1 (increase to 0.15 if boxes have holes), min_points to 10
@@ -261,44 +299,16 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
                         filtered_col = filtered_col * 255.0 if col_valid.max() > 1.0 else filtered_col
                         
                         if not silent:
-                            print(f"✅ [DBSCAN] Kept largest cluster (ID: {largest_cluster_idx}) with {len(filtered_pts)} points. Removed {len(pts[valid_msk]) - len(filtered_pts)} points.")
+                            print(f"✅ [DBSCAN] Kept largest cluster (ID: {largest_cluster_idx}) with {len(filtered_pts)} points. Removed {len(pts) - len(filtered_pts)} points.")
 
-                        # --- NEW: OBB-based Scene Alignment ---
-                        # 1. Get Oriented Bounding Box of the pointcloud
-                        pcd_filtered = o3d.geometry.PointCloud()
-                        pcd_filtered.points = o3d.utility.Vector3dVector(filtered_pts)
-                        obb = pcd_filtered.get_oriented_bounding_box()
-                        
-                        # 2. Get rotation matrix of OBB
-                        R_obb = obb.R.copy()
-                        
-                        # 3. Find OBB principal axis closest to World Z-axis (0,0,1)
-                        z_axis_world = np.array([0, 0, 1])
-                        dot_products = np.abs(np.dot(R_obb.T, z_axis_world))
-                        best_z_axis_idx = np.argmax(dot_products)
-                        
-                        # 4. Rearrange OBB rotation matrix to align selected axis with World Z-axis
-                        box_z_axis = R_obb[:, best_z_axis_idx]
-                        if np.dot(box_z_axis, z_axis_world) < 0:
-                            box_z_axis = -box_z_axis
-                            
-                        other_indices = [i for i in range(3) if i != best_z_axis_idx]
-                        box_x_axis = R_obb[:, other_indices[0]] # Get one array
-                        box_y_axis = np.cross(box_z_axis, box_x_axis)
-                        
-                        R_target = np.column_stack((box_x_axis, box_y_axis, box_z_axis))
-                        R_align = R_target.T
-                        
-                        # 5. Apply rotation to filtered_pts
-                        aligned_pts = (R_align @ filtered_pts.T).T
-                        filtered_pts = aligned_pts  # Update filtered_pts for subsequent Elevation Map calculation
-                        
-                        # 6. Create Trimesh object using aligned pointcloud!
+                        # The scene is aligned from the fitted floor normal in
+                        # get_3D_model_from_scene. A second OBB rotation used to
+                        # choose whichever box axis happened to be nearest the
+                        # old world Z, preserving arbitrary orientation and
+                        # sometimes selecting the longest axis as "up".
                         pct = trimesh.PointCloud(filtered_pts, colors=filtered_col)
-                        
-                        if not silent:
-                            print("📐 [Alignment] Successfully aligned box principal axes to World XYZ.")
-                        # --------------------------------------
+                        capture_points = filtered_pts
+                        capture_colors = filtered_col
 
                         # --- Elevation Map (Voxel Grid) Volume Estimation ---
                         # 1. Get true ground height (Z_min)
@@ -312,6 +322,14 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
                         min_x, min_y = np.min(filtered_pts[:, 0]), np.min(filtered_pts[:, 1])
                         grid_x = np.floor((filtered_pts[:, 0] - min_x) / grid_resolution).astype(int)
                         grid_y = np.floor((filtered_pts[:, 1] - min_y) / grid_resolution).astype(int)
+                        grid_width = closed_grid_cell_count(
+                            np.ptp(filtered_pts[:, 0]), grid_resolution
+                        )
+                        grid_height = closed_grid_cell_count(
+                            np.ptp(filtered_pts[:, 1]), grid_resolution
+                        )
+                        grid_x = np.minimum(grid_x, grid_width - 1)
+                        grid_y = np.minimum(grid_y, grid_height - 1)
                         
                         # 4. Find max height (Z value) in each grid cell (grid_x, grid_y)
                         from collections import defaultdict
@@ -328,6 +346,13 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
                         # 5. Integrate to calculate total volume (summing all column volumes)
                         cell_area = grid_resolution * grid_resolution
                         elevation_volume = sum(h * cell_area for h in max_heights.values())
+                        if volume_report is not None:
+                            volume_report.update({
+                                'status': 'success',
+                                'volume_system_units_cubed': float(elevation_volume),
+                                'grid_resolution_system_units': float(grid_resolution),
+                                'covered_cells': int(len(max_heights)),
+                            })
                         
                         if not silent:
                             print("="*40)
@@ -360,23 +385,57 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
                                 scene.add_geometry(volume_mesh_combined)
                         # --------------------------------
                     else:
-                        pct = trimesh.PointCloud(pts[valid_msk], colors=col_valid)
+                        pct = trimesh.PointCloud(pts, colors=col_valid)
+                        capture_points = pts
+                        capture_colors = col_valid
                 else:
-                    pct = trimesh.PointCloud(pts[valid_msk], colors=col_valid)
+                    pct = trimesh.PointCloud(pts, colors=col_valid)
+                    capture_points = pts
+                    capture_colors = col_valid
             except Exception as e:
                 if not silent:
                     print(f"DBSCAN failed: {e}")
-                pct = trimesh.PointCloud(pts[valid_msk], colors=col_valid)
+                pct = trimesh.PointCloud(pts, colors=col_valid)
+                capture_points = pts
+                capture_colors = col_valid
         else:
             if not silent:
                 print("Open3D not found, skipping Outlier Removal.")
-            pct = trimesh.PointCloud(pts[valid_msk], colors=col[valid_msk])
+            pct = trimesh.PointCloud(pts, colors=col)
+            capture_points = pts
+            capture_colors = col
             
         scene.add_geometry(pct)
+        if capture is not None:
+            capture.update(
+                {
+                    "points": np.asarray(capture_points),
+                    "colors": np.asarray(capture_colors),
+                    "camera_centers": np.asarray([pose[:3, 3] for pose in cams2world]),
+                    "camera_poses": np.asarray(cams2world),
+                    "camera_rotations": np.asarray([pose[:3, :3] for pose in cams2world]),
+                    "focals": np.asarray(focals),
+                    "principal_points": (
+                        np.asarray(principal_points)
+                        if principal_points is not None
+                        else None
+                    ),
+                    "depthmaps": (
+                        np.asarray(dense_depthmaps)
+                        if dense_depthmaps is not None
+                        else None
+                    ),
+                    "intrinsics": (
+                        np.asarray(scene_intrinsics)
+                        if scene_intrinsics is not None
+                        else np.asarray(focals)[:, None, None]
+                    ),
+                }
+            )
     else:
         meshes = []
         for i in range(len(imgs)):
-            pts3d_i = pts3d[i].reshape(imgs[i].shape)
+            pts3d_i = pts3d[i]
             msk_i = mask[i] & np.isfinite(pts3d_i.sum(axis=-1))
             meshes.append(pts3d_to_trimesh(imgs[i], pts3d_i, msk_i))
         mesh = trimesh.Trimesh(**cat_meshes(meshes))
@@ -422,7 +481,8 @@ def _convert_scene_output_to_glb(outfile, imgs, pts3d, mask, focals, cams2world,
     return outfile
 
 def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=False, dino_fusion=False,
-                            clean_depth=False, transparent_cams=False, cam_size=0.05, TSDF_thresh=0, visualize_volume=False):
+                            clean_depth=False, transparent_cams=False, cam_size=0.05, TSDF_thresh=0, visualize_volume=False,
+                            single_target_mode=False):
     """
     Generate the final model (Mesh or Point Cloud) from the Sparse GA aligned 3D state.
     This process includes extracting dense point clouds from predicted features and 
@@ -440,14 +500,16 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
     rgbimg = scene.imgs
     focals = scene.get_focals().cpu()
     cams2world = scene.get_im_poses().cpu()
+    principal_points = scene.get_principal_points().cpu()
 
     # 1. Get dense aligned 3D coordinates (pts3d) and corresponding confidence values (confs) 
     # This will not modify the original Sparse GA scene object, TSDF fusion process will be used if enabled
     if TSDF_thresh > 0:
         tsdf = TSDFPostProcess(scene, TSDF_thresh=TSDF_thresh)
-        pts3d, _, confs = to_numpy(tsdf.get_dense_pts3d(clean_depth=clean_depth))
+        pts3d, dense_depthmaps, confs = to_numpy(tsdf.get_dense_pts3d(clean_depth=clean_depth))
     else:
-        pts3d, _, confs = to_numpy(scene.get_dense_pts3d(clean_depth=clean_depth))
+        pts3d, dense_depthmaps, confs = to_numpy(scene.get_dense_pts3d(clean_depth=clean_depth))
+    pts3d = normalize_dense_points(pts3d, [image.shape for image in rgbimg])
 
     # 2. Floor removal mechanism (if clean_depth is enabled) and Ground Plane Alignment
     # We create a hard boolean mask here to determine which pixels to ultimately keep, 
@@ -455,37 +517,31 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
     msk = []
     
     # Pre-calculate RANSAC model
-    floor_tree = None
+    aligned_floor_plane = None
     alignment_matrix = np.eye(4) # Default no rotation
     
     if clean_depth:
         try:
             from mast3r.volume_estimator import remove_floor_ransac
-            from scipy.spatial import cKDTree
 
             all_pts = np.concatenate([p.reshape(-1, 3) for p in pts3d], axis=0)
             all_c_flat = np.concatenate([c.ravel() for c in confs], axis=0)
             valid_mask = (np.isfinite(all_pts).all(axis=-1) & (all_c_flat > min_conf_thr))
             all_valid_pts = all_pts[valid_mask]
 
-            # RANSAC returns: non-floor points, floor points, and plane equation [a, b, c, d]
+            # RANSAC returns: non-floor points, floor points, and (normal, d)
             non_floor, floor_pts, plane_model = remove_floor_ransac(all_valid_pts, distance_threshold=0.02)
-
-            if non_floor is not None and len(non_floor) > 100:
-                floor_tree = cKDTree(non_floor)
-                if not silent:
-                    print(f'✅ [floor removal] RANSAC tree built')
 
             # --- NEW: Ground Plane Alignment ---
             if plane_model is not None:
-                # plane_model is [a, b, c, d] for ax + by + cz + d = 0
-                a, b, c, d = plane_model
-                plane_normal = np.array([a, b, c])
+                plane_normal, plane_offset = plane_model
+                plane_normal = np.asarray(plane_normal, dtype=np.float64)
                 plane_normal = plane_normal / np.linalg.norm(plane_normal)
                 
                 # Ensure normal vector points upwards (Z > 0)
                 if plane_normal[2] < 0:
                     plane_normal = -plane_normal
+                    plane_offset = -plane_offset
                     
                 z_axis = np.array([0, 0, 1])
                 
@@ -506,6 +562,8 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
                     
                 # Create 4x4 transformation matrix (rotation only, floor height alignment left for Elevation Map)
                 alignment_matrix[:3, :3] = R
+                # The fitted plane must be expressed in the rotated point-cloud frame.
+                aligned_floor_plane = (R @ plane_normal, float(plane_offset))
                 
                 # Align entire pts3d
                 for i in range(len(pts3d)):
@@ -527,27 +585,9 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
         h, w = confs[i].shape
         # Initial base mask: higher than min_conf_thr
         base_mask = (confs[i] > min_conf_thr)
-        
-        # Apply RANSAC floor filtering (Hard boolean exclusion)
-        if floor_tree is not None:
-            view_pts = pts3d[i].reshape(-1, 3)
-            pix_valid = np.isfinite(view_pts).all(axis=-1) & base_mask.ravel()
-            
-            if pix_valid.any():
-                valid_pts_view = view_pts[pix_valid]
-                dists, _ = floor_tree.query(valid_pts_view, k=1)
-                
-                # If a point is too far from non_floor points (>0.02), it means it is floor
-                is_floor_valid = dists >= 0.02
-                
-                floor_mask_2d = np.zeros((h, w), dtype=bool)
-                flat_indices = np.where(pix_valid)[0]
-                floor_mask_2d.flat[flat_indices[is_floor_valid]] = True
-                
-                # Cull floor points directly here
-                base_mask &= ~floor_mask_2d
-                
+
         # Apply DINO Fusion Mask (Hard boolean OR)
+        union_mask = None
         if dino_fusion and scene_state.detections:
             view_dets = scene_state.detections[i] if i < len(scene_state.detections) else None
             
@@ -566,22 +606,58 @@ def get_3D_model_from_scene(silent, scene_state, min_conf_thr=2, as_pointcloud=F
                     print(f'   [DINO mask] view {i}: {len(view_dets)} mask(s), '
                           f'{n_foreground} px foreground ({100*n_foreground/(h*w):.1f}%)')
             else:
-                # [FIX]: If there are no markers in this view, we keep the original base_mask 
-                # (only applying the aforementioned floor filtering), doing no additional processing
-                pass
-                
+                if single_target_mode:
+                    # A lost target track must fail closed instead of falling
+                    # back to unrelated background geometry.
+                    base_mask[:] = False
+
+        # Apply the fitted plane residual directly. The previous implementation
+        # queried distance to "non-floor" points, which classified arbitrary empty
+        # space as floor and removed valid sparse geometry.
+        if aligned_floor_plane is not None:
+            plane_normal, plane_offset = aligned_floor_plane
+            view_pts = pts3d[i].reshape(-1, 3)
+            near_floor = (
+                np.abs(view_pts @ plane_normal + plane_offset) < 0.02
+            ).reshape(h, w)
+            if union_mask is not None:
+                # Preserve the target object's visible bottom when DINO provides
+                # reliable foreground; only remove floor outside the object.
+                near_floor &= ~union_mask
+            base_mask &= ~near_floor
+
         msk.append(base_mask)
 
     # 4. Convert to Numpy array ready for post-processing
     msk = to_numpy(msk)
+    volume_report = {
+        'status': 'not_computed',
+        'metric_scale_verified': False,
+        'up_axis_verified': aligned_floor_plane is not None,
+    }
+    scene_state.volume_report = volume_report
+    capture = {}
+    scene_state.capture = capture
+    if not np.allclose(alignment_matrix, np.eye(4)):
+        alignment = torch.as_tensor(
+            alignment_matrix,
+            dtype=cams2world.dtype,
+            device=cams2world.device,
+        )
+        cams2world = alignment @ cams2world
 
     return _convert_scene_output_to_glb(outfile, rgbimg, pts3d, msk, focals, cams2world, as_pointcloud=as_pointcloud,
-                                        transparent_cams=transparent_cams, cam_size=cam_size, silent=silent, visualize_volume=visualize_volume)
+                                        transparent_cams=transparent_cams, cam_size=cam_size, silent=silent,
+                                        visualize_volume=visualize_volume, volume_report=volume_report,
+                                        capture=capture, principal_points=principal_points,
+                                        dense_depthmaps=dense_depthmaps,
+                                        scene_intrinsics=to_numpy(scene.intrinsics))
 
 def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model, device, silent, image_size,
                             current_scene_state, filelist, optim_level, lr1, niter1, lr2, niter2, min_conf_thr,
                             matching_conf_thr, as_pointcloud, dino_fusion, clean_depth, transparent_cams, cam_size,
-                            scenegraph_type, winsize, win_cyclic, refid, TSDF_thresh, shared_intrinsics, **kw):
+                            scenegraph_type, winsize, win_cyclic, refid, TSDF_thresh, shared_intrinsics,
+                            skip_segmentation=False, capture_only=False, single_target_mode=False, **kw):
     """
     Complete reconstruction and algorithm core startup pipeline:
     1. Load photos, set up image pair strategy (Scenegraph pairs)
@@ -653,38 +729,47 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
     else:
         outfile_name = tempfile.mktemp(suffix='_scene.glb', dir=outdir)
 
-    # === Load DINO model once, reuse for all views ===
-    processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
-    grounding_model = AutoModelForZeroShotObjectDetection.from_pretrained(GROUNDING_DINO_MODEL_ID)
-
-    # === Load SAM model once, reuse for all views ===
-    sam_predictor = None
-    try:
-        from segment_anything import sam_model_registry, SamPredictor
-        sam_checkpoint = _download_sam_checkpoint()
-        sam_model = sam_model_registry[SAM_MODEL_TYPE](checkpoint=sam_checkpoint)
-        sam_model.to(device)
-        sam_predictor = SamPredictor(sam_model)
-        if not silent:
-            print(f'[SAM] {SAM_MODEL_TYPE} loaded on {device}')
-    except Exception as e:
-        if not silent:
-            print(f'[SAM] Load failed, falling back to rectangular mask: {e}')
-
     detections_per_view = []  # list of list of {'mask', 'bbox'}
     debug_images = []
+    sam_predictor = None
+    if skip_segmentation:
+        detections_per_view = [None for _ in filelist]
+        for img_path in filelist:
+            actual_path = img_path[:-2] if img_path.endswith('_2') else img_path
+            debug_images.append(Image.open(actual_path).convert('RGB'))
+        segmentation_mode = 'skipped'
+    else:
+        # === Load DINO model once, reuse for all views ===
+        processor = AutoProcessor.from_pretrained(GROUNDING_DINO_MODEL_ID)
+        grounding_model = AutoModelForZeroShotObjectDetection.from_pretrained(
+            GROUNDING_DINO_MODEL_ID
+        ).to(device)
 
-    for img_path in filelist:
-        actual_path = img_path[:-2] if img_path.endswith('_2') else img_path
-        dets, debug_img = _get_all_detections(actual_path, processor, grounding_model,
-                                              sam_predictor=sam_predictor, silent=silent)
+        # === Load SAM model once, reuse for all views ===
+        try:
+            from segment_anything import sam_model_registry, SamPredictor
+            sam_checkpoint = _download_sam_checkpoint()
+            sam_model = sam_model_registry[SAM_MODEL_TYPE](checkpoint=sam_checkpoint)
+            sam_model.to(device)
+            sam_predictor = SamPredictor(sam_model)
+            if not silent:
+                print(f'[SAM] {SAM_MODEL_TYPE} loaded on {device}')
+        except Exception as e:
+            if not silent:
+                print(f'[SAM] Load failed, falling back to rectangular mask: {e}')
 
-        if dets:
-            detections_per_view.append(dets)
-            debug_images.append(debug_img)
-        else:
-            detections_per_view.append(None)
-            debug_images.append(debug_img)
+        for img_path in filelist:
+            actual_path = img_path[:-2] if img_path.endswith('_2') else img_path
+            dets, debug_img = _get_all_detections(actual_path, processor, grounding_model,
+                                                  sam_predictor=sam_predictor, silent=silent)
+
+            if dets:
+                detections_per_view.append(dets)
+                debug_images.append(debug_img)
+            else:
+                detections_per_view.append(None)
+                debug_images.append(debug_img)
+        segmentation_mode = 'sam' if sam_predictor is not None else 'rect'
 
     # 向下相容 (backwards compatibility)：擷取 bbox 列表供 volume_estimator 使用（若需要的話）
     bboxes_compat = []
@@ -695,13 +780,77 @@ def get_reconstructed_scene(outdir, gradio_delete_cache, model, retrieval_model,
             bboxes_compat.append(None)
 
     pointcloud_bbox = bboxes_compat[0] if bboxes_compat else None
+    all_detections_per_view = detections_per_view
+    selected_candidate_counts = tuple(
+        len(value or ()) for value in detections_per_view
+    )
+    target_association = None
+    if single_target_mode:
+        detector_image_sizes = []
+        for img_path in filelist:
+            actual_path = img_path[:-2] if img_path.endswith("_2") else img_path
+            with Image.open(actual_path) as image:
+                detector_image_sizes.append(image.size)
+        target_association = associate_cross_view_target(
+            detections_per_view,
+            image_sizes=detector_image_sizes,
+        )
+        detections_per_view = [
+            list(detections) if detections else None
+            for detections in target_association.selected_detections
+        ]
+        selected_candidate_counts = target_association.candidate_counts
+    bboxes_compat = []
+    for view_dets in detections_per_view:
+        if view_dets is not None:
+            bboxes_compat.append([d["bbox"] for d in view_dets])
+        else:
+            bboxes_compat.append(None)
+    pointcloud_bbox = bboxes_compat[0] if bboxes_compat else None
     scene_state = SparseGAState(scene, gradio_delete_cache, cache_dir, outfile_name,
                                  pointcloud_bbox,
                                  bboxes=bboxes_compat,        # 相容舊格式 (old format)
                                  detections=detections_per_view)  # 🆕 mask 格式
+    scene_state.segmentation_mode = segmentation_mode
+    scene_state.all_detections = all_detections_per_view
+    scene_state.selected_candidate_counts = selected_candidate_counts
+    scene_state.target_association = (
+        target_association.to_dict()
+        if target_association is not None
+        else None
+    )
+    scene_state.single_target_mode = bool(single_target_mode)
+
+    if capture_only:
+        pts3d, dense_depthmaps, confs = to_numpy(
+            scene.get_dense_pts3d(clean_depth=False)
+        )
+        scene_state.capture = {
+            "points": np.concatenate(
+                [np.asarray(points).reshape(-1, 3)[::8] for points in pts3d]
+            ),
+            "camera_centers": to_numpy(scene.get_im_poses())[:, :3, 3],
+            "camera_poses": to_numpy(scene.get_im_poses()),
+            "camera_rotations": to_numpy(scene.get_im_poses())[:, :3, :3],
+            "focals": to_numpy(scene.get_focals()),
+            "principal_points": to_numpy(scene.get_principal_points()),
+            "depthmaps": np.asarray(dense_depthmaps),
+            "intrinsics": to_numpy(scene.intrinsics),
+        }
+        return scene_state, None, debug_images
     
-    outfile = get_3D_model_from_scene(silent, scene_state, min_conf_thr, as_pointcloud, dino_fusion,
-                                      clean_depth, transparent_cams, cam_size, TSDF_thresh)
+    outfile = get_3D_model_from_scene(
+        silent,
+        scene_state,
+        min_conf_thr,
+        as_pointcloud,
+        dino_fusion,
+        clean_depth,
+        transparent_cams,
+        cam_size,
+        TSDF_thresh,
+        single_target_mode=single_target_mode,
+    )
     
     return scene_state, outfile, debug_images
 
@@ -864,8 +1013,18 @@ def main_demo(tmpdirname, model, retrieval_model, device, image_size, server_nam
                 outfile = get_3D_model_from_scene(
                     silent, scene_state, min_conf, as_pc, dino, clean, transp, cam_sz, tsdf, visualize_volume=True
                 )
-                
-                return outfile, "Volume calculated and visualized in red! Check the 3D viewer."
+                report = getattr(scene_state, 'volume_report', None) or {}
+                if report.get('status') != 'success':
+                    return outfile, (
+                        "Volume visualization requested, but no valid elevation estimate was produced. "
+                        "Check the log for camera, mask, or point-cloud failures."
+                    )
+                up_status = 'verified from fitted floor' if report.get('up_axis_verified') else 'UNVERIFIED'
+                return outfile, (
+                    f"Elevation volume: {report['volume_system_units_cubed']:.6f} system-units^3. "
+                    f"Up axis: {up_status}. Metric scale: not calibrated. "
+                    "This is the elevation baseline, not a finalized metric volume."
+                )
 
             btn_volume.click(fn=on_calc_volume,
                              inputs=[scene, min_conf_thr, as_pointcloud, dino_fusion, clean_depth, transparent_cams, cam_size, TSDF_thresh],

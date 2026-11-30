@@ -2,13 +2,14 @@
 """
 NovaSense 3DC — Volume Estimator
 ================================
-从 MASt3R + DINO 融合的 3D 场景中，对每个检测到的纸箱估算体积。
+当前模块只实现确定性的 RANSAC 地板平面拟合。
 
-Pipeline:
-  ① RANSAC 去除地面点
-  ② 利用 DINO 2D 检测框：将世界坐标点投影回各相机像平面，判定归属
-  ③ 多视角投票合并 → 每个物理箱子一个点集
-  ④ PCA-based OBB → 长/宽/高/体积
+The interactive demo still uses the elevation-map accumulation in
+``demo_dino.py`` as a geometry baseline. Aggregate component fitting and
+mesh/TSDF/occupancy candidates are evaluated by the project-level benchmark
+harness rather than being presented as part of this single module.
+Metric scale 的唯一正式入口是 reconstructed ArUco 九 witness gate；
+GT/alignment scale 仅可用于评估诊断，不得转换成 metric volume。
 """
 
 import numpy as np
@@ -23,7 +24,8 @@ def remove_floor_ransac(pts3d_world,
                         distance_threshold=0.02,
                         max_iterations=1000,
                         min_floor_points_ratio=0.05,
-                        assume_up_axis=1):
+                        assume_up_axis=1,
+                        random_seed=0):
     """
     RANSAC 检测并移除地面平面。
 
@@ -32,22 +34,33 @@ def remove_floor_ransac(pts3d_world,
         distance_threshold: 点到平面的 inlier 距离阈值 (米)
         max_iterations: RANSAC 最大迭代次数
         min_floor_points_ratio: 地面点至少占比多少才算有效
-        assume_up_axis: 0=X up, 1=Y up, 2=Z up. MASt3R 默认 Y-up
+        assume_up_axis: 0=X up, 1=Y up, 2=Z up. Used only to orient the normal.
+        random_seed: Local deterministic RNG seed.
 
     Returns:
         (non_floor_pts, floor_pts, plane_params) 或 (None, None, None) 如果检测失败
     """
     pts = np.asarray(pts3d_world, dtype=np.float32)
+    if pts.ndim != 2 or pts.shape[1] != 3:
+        raise ValueError(f'pts3d_world must have shape (N,3); got {pts.shape}')
+    pts = pts[np.isfinite(pts).all(axis=1)]
     if pts.shape[0] < 100:
         return None, None, None
+    if assume_up_axis not in (0, 1, 2):
+        raise ValueError('assume_up_axis must be 0, 1, or 2')
+    if distance_threshold <= 0 or max_iterations <= 0:
+        raise ValueError('distance_threshold and max_iterations must be positive')
+    if not 0 <= min_floor_points_ratio <= 1:
+        raise ValueError('min_floor_points_ratio must be within [0, 1]')
 
     N = pts.shape[0]
     best_inliers = []
     best_plane = None
+    rng = np.random.default_rng(random_seed)
 
     for _ in range(max_iterations):
-        # 随机采样 3 个点
-        idx = np.random.choice(N, 3, replace=False)
+        # 随机采样 3 个点（固定 seed，benchmark 可重跑）
+        idx = rng.choice(N, 3, replace=False)
         p1, p2, p3 = pts[idx]
 
         # 两个向量叉积 → 法向量

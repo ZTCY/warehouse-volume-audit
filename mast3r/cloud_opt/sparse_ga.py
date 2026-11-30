@@ -678,7 +678,15 @@ def prepare_canonical_data(imgs, tmp_pairs, subsample, order_imgs=False, min_con
 
     for img in tqdm(imgs):
         if cache_path:
-            cache = os.path.join(cache_path, 'canon_views', hash_md5(img) + f'_{subsample=}_{kw=}.pth')
+            # Do not embed Python repr in a Windows filename: ":" in dict repr
+            # is parsed by NTFS as an Alternate Data Stream and the cache cannot
+            # be reopened by the canonical path. Hash the full parameter set.
+            cache_key = hash_md5(f"{subsample=}:{kw!r}")
+            cache = os.path.join(
+                cache_path,
+                'canon_views',
+                f'{hash_md5(img)}_{subsample=}_{cache_key}.pth',
+            )
             canonical_paths.append(cache)
         try:
             (canon, canon2, cconf), focal = torch.load(cache, map_location=device)

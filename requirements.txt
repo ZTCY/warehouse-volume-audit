@@ -5,6 +5,8 @@
 transformers>=4.30
 accelerate
 huggingface-hub[torch]>=0.22
+open3d==0.20.0
+segment-anything @ git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf
 
 # scikit-learn (clustering / RANSAC utilities)
 scikit-learn
@@ -12,8 +14,10 @@ scikit-learn
 # Optional: HEIC image support
 pillow-heif
 
+# Optional: camera-only COLMAP pose control
+pycolmap==3.12.6
+
 # Optional: visloc (visual localization)
-# pycolmap
 # poselib
 # kapture
 # kapture-localization
