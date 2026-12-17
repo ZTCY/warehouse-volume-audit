@@ -58,7 +58,7 @@
         "occupancy_iou"
       ],
       "path": "docs/BENCHMARK_V9.md",
-      "sha256": "fb53f9443dbc9a863b90d88b6b09c61ea804d9fa3b39b9e707dee6c7c6591350",
+      "sha256": "4d634932dc487cb2e1fad6c8a5183c3ec55ace848b797d67d59b1eb411cbf96c",
       "table": "Results"
     },
     "formal_thresholds": {
