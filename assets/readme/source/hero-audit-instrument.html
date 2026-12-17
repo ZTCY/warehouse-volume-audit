@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse Volume Audit - Audit Instrument Hero</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      width: 1200px;
+      height: 480px;
+      margin: 0;
+      overflow: hidden;
+      background: #0e151a;
+    }
+    body {
+      color: #e9eff1;
+      font-family: Inter, "Segoe UI", ui-sans-serif, -apple-system, sans-serif;
+    }
+    .hero {
+      position: relative;
+      display: grid;
+      grid-template-columns: 548px 652px;
+      width: 1200px;
+      height: 480px;
+      overflow: hidden;
+      background:
+        linear-gradient(90deg, rgba(99,179,165,.045) 1px, transparent 1px),
+        linear-gradient(rgba(99,179,165,.045) 1px, transparent 1px),
+        #0e151a;
+      background-size: 40px 40px;
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 6px;
+      background: #63b3a5;
+      z-index: 8;
+    }
+    .copy {
+      position: relative;
+      z-index: 3;
+      padding: 46px 34px 34px 58px;
+    }
+    .kicker {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #9fb5bc;
+      font: 700 18px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+      letter-spacing: 1.4px;
+    }
+    .kicker::before {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border: 2px solid #63b3a5;
+    }
+    h1 {
+      margin: 24px 0 0;
+      font-size: 58px;
+      font-weight: 750;
+      line-height: .98;
+      letter-spacing: -1.8px;
+    }
+    .lede {
+      max-width: 450px;
+      margin: 21px 0 0;
+      color: #c0cdd1;
+      font-size: 22px;
+      font-weight: 500;
+      line-height: 1.38;
+    }
+    .readouts {
+      margin-top: 28px;
+      border-top: 1px solid #31454e;
+      border-bottom: 1px solid #31454e;
+    }
+    .readout {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 16px;
+      align-items: center;
+      min-height: 56px;
+      border-bottom: 1px solid #263840;
+    }
+    .readout:last-child { border-bottom: 0; }
+    .readout-label {
+      color: #9fb1b8;
+      font: 700 18px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+      letter-spacing: .8px;
+    }
+    .readout-value {
+      color: #f3f7f8;
+      font-size: 34px;
+      font-weight: 750;
+      letter-spacing: -.5px;
+    }
+    .readout-state {
+      color: #63b3a5;
+      font: 700 18px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .visual {
+      position: relative;
+      margin: 28px 30px 30px 0;
+      overflow: hidden;
+      border: 1px solid #3a4d56;
+      background: #111a20;
+    }
+    .visual img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 52% 50%;
+      filter: saturate(.72) contrast(1.05) brightness(.82);
+    }
+    .visual::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(0deg, rgba(14,21,26,.7) 0, transparent 34%);
+    }
+    .reticle {
+      position: absolute;
+      z-index: 3;
+      left: 51%;
+      top: 45%;
+      width: 168px;
+      height: 168px;
+      transform: translate(-50%, -50%);
+      border: 1px solid rgba(233,239,241,.35);
+    }
+    .reticle::before,
+    .reticle::after {
+      content: "";
+      position: absolute;
+      background: rgba(233,239,241,.45);
+    }
+    .reticle::before {
+      top: -12px;
+      left: 83px;
+      width: 1px;
+      height: 192px;
+    }
+    .reticle::after {
+      top: 83px;
+      left: -12px;
+      width: 192px;
+      height: 1px;
+    }
+    .ruler {
+      position: absolute;
+      z-index: 3;
+      top: 43px;
+      right: 24px;
+      width: 18px;
+      height: 250px;
+      border-right: 2px solid rgba(213,138,95,.8);
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 23px,
+        rgba(213,138,95,.55) 24px
+      );
+    }
+    .gates {
+      position: absolute;
+      z-index: 4;
+      right: 24px;
+      bottom: 24px;
+      left: 24px;
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    .gate {
+      padding: 11px 14px;
+      border-top: 3px solid #63b3a5;
+      background: rgba(14,21,26,.9);
+      color: #e9eff1;
+      font: 700 18px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+      letter-spacing: .7px;
+    }
+  </style>
+</head>
+<body>
+  <main class="hero">
+    <section class="copy">
+      <div class="kicker">AUDIT INSTRUMENT</div>
+      <h1>Warehouse<br>Volume Audit</h1>
+      <p class="lede">Eight controlled RGB views become an auditable metric volume only after the geometry gates pass.</p>
+      <div class="readouts">
+        <div class="readout">
+          <div class="readout-label">VOLUME ERROR</div>
+          <div class="readout-value">2.838%</div>
+          <div class="readout-state">PASS</div>
+        </div>
+        <div class="readout">
+          <div class="readout-label">OCCUPANCY IOU</div>
+          <div class="readout-value">0.8177</div>
+          <div class="readout-state">PASS</div>
+        </div>
+      </div>
+    </section>
+    <aside class="visual">
+      <img src="../warehouse-brick-grid.jpg" alt="Actual Unreal Engine warehouse pallet render">
+      <div class="reticle"></div>
+      <div class="ruler"></div>
+      <div class="gates">
+        <div class="gate">CAMERA PASS</div>
+        <div class="gate">ARUCO PASS</div>
+        <div class="gate">m³ VALID</div>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>
